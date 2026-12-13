@@ -3,8 +3,6 @@ package inbox
 import (
 	"context"
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -15,6 +13,9 @@ import (
 )
 
 type filePrompt struct {
+	search        *fileSearch
+	matches       []string
+	status        string
 	path          string
 	cursor, index int
 	message       session.Message
@@ -58,6 +59,9 @@ func (m *model) startFile(upload bool) {
 }
 
 func (m *model) closeFile() {
+	if m.file != nil {
+		m.file.stopSearch()
+	}
 	if m.file != nil && m.file.cancel != nil {
 		m.file.cancel()
 	}
@@ -77,7 +81,13 @@ func (m *model) fileKey(key, text string) tea.Cmd {
 	m.notice = ""
 	switch key {
 	case "up", "down":
-		if n := len(p.message.Uploads); n > 1 {
+		if n := len(p.matches); n > 0 {
+			if key == "up" {
+				p.index = (p.index + n - 1) % n
+			} else {
+				p.index = (p.index + 1) % n
+			}
+		} else if n := len(p.message.Uploads); n > 1 {
 			step := 1
 			if key == "up" {
 				step = -1
@@ -85,7 +95,20 @@ func (m *model) fileKey(key, text string) tea.Cmd {
 			p.index = (p.index + n + step) % n
 			p.path, p.cursor = "", 0
 		}
-	case "enter":
+	case "tab", "enter":
+		if len(p.matches) > 0 && (key == "tab" || p.path != p.matches[p.index]) {
+			p.path = p.matches[p.index]
+			p.cursor = len(p.path)
+			if strings.HasSuffix(p.path, "/") {
+				return p.suggest(m.ctx)
+			}
+			p.stopSearch()
+			m.notice = "Enter uploads selected file · Esc cancel"
+			return nil
+		}
+		if key == "tab" {
+			return nil
+		}
 		if strings.TrimSpace(p.path) == "" {
 			m.notice = "Enter a file path"
 			return nil
@@ -93,6 +116,7 @@ func (m *model) fileKey(key, text string) tea.Cmd {
 		if len(p.message.Uploads) > 0 {
 			return m.transfer("")
 		}
+		p.stopSearch()
 		p.waiting = true
 		return tea.Batch(m.write((*session.Chat).RequestUpload), tea.Tick(10*time.Second, func(time.Time) tea.Msg { return tokenTimeout{p} }))
 	default:
@@ -105,7 +129,11 @@ func (m *model) fileKey(key, text string) tea.Cmd {
 			m.notice = "Path too long"
 			return nil
 		}
+		changed := p.path != value
 		p.path, p.cursor = value, cursor
+		if changed && len(p.message.Uploads) == 0 {
+			return p.suggest(m.ctx)
+		}
 	}
 	return nil
 }
@@ -138,14 +166,10 @@ func (m *model) transfer(token string) tea.Cmd {
 	return func() tea.Msg {
 		defer cancel()
 		result := fileResult{prompt: p}
-		path := p.path
-		if strings.HasPrefix(path, "~/") {
-			home, err := os.UserHomeDir()
-			if err != nil {
-				result.err = fmt.Errorf("home directory unavailable")
-				return result
-			}
-			path = filepath.Join(home, path[2:])
+		path, err := expandPath(p.path)
+		if err != nil {
+			result.err = fmt.Errorf("home directory unavailable")
+			return result
 		}
 		if len(p.message.Uploads) > 0 {
 			result.err = c.Download(ctx, p.message.Uploads[p.index], path)
@@ -170,7 +194,7 @@ func (m *model) finishFile(v fileResult) {
 	}
 	if v.upload.Key != "" {
 		m.active.files = append(m.active.files, v.upload)
-		m.notice = "Uploaded · Enter send · Ctrl+X remove last"
+		m.notice = "In draft · Enter send · Ctrl+X detach last file"
 	} else {
 		m.notice = "Saved " + oneLine(v.prompt.path)
 	}
@@ -182,6 +206,16 @@ func (m *model) fileFooter(w int) (string, string) {
 	if len(p.message.Uploads) > 0 {
 		label = "Save as › "
 		hint = fmt.Sprintf("↑↓ %d/%d · Enter save · %s", p.index+1, len(p.message.Uploads), fileLabel(p.message.Uploads[p.index]))
+	}
+	if len(p.matches) > 0 {
+		action := "Tab or Enter select"
+		if p.path == p.matches[p.index] {
+			action = "Enter upload"
+		}
+		hint = fmt.Sprintf("↑↓ %d/%d · %s · Esc cancel", p.index+1, len(p.matches), action)
+		if p.status != "" {
+			hint += " · " + p.status
+		}
 	}
 	if p.waiting || p.cancel != nil {
 		hint = "Transferring… · Esc cancel"

@@ -271,10 +271,15 @@ func (m *model) edit(key, text string) tea.Cmd {
 		return m.send(r)
 	case "ctrl+a":
 		m.startFile(true)
+		if m.file != nil {
+			return m.file.suggest(m.ctx)
+		}
 	case "ctrl+x":
 		if n := len(r.files); n > 0 {
-			m.notice = "Removed " + oneLine(r.files[n-1].Name)
+			m.notice = "Detached from draft · " + oneLine(r.files[n-1].Name)
 			r.files = r.files[:n-1]
+		} else {
+			m.notice = "No files attached to this draft"
 		}
 	case "ctrl+r":
 		r.reply = 0

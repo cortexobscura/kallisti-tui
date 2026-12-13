@@ -147,6 +147,8 @@ The disposable fixture drops the sender before reading its acknowledgement, chan
 
 ## Attachment transfers
 
+The upload picker splits the typed path into a directory and a filename fragment. It searches locally after a short typing pause. A new edit cancels the previous search and late results cannot replace newer matches. The scan reads directory entries in batches and stops at 20,000 entries. Ranking favors exact paths, then prefixes, substrings and ordered letter matches. Selecting a suggestion fills the path without requesting a token. Save destinations never trigger search.
+
 An explicit path submission requests a one-use `upload-token` over the current socket. The client streams the selected regular file to `/api/upload` with the token and encoded basename. The server supplies per-file and per-message limits in `ready`. Keep receipts in the room draft and send only ordered keys alongside the normal text, reply and nonce. Retrying an uncertain send reuses those keys without reading local files again. An expired unused upload may need to be removed and attached again.
 
 A transfer prompt owns its cancellation context. Dismissing it or losing the session invalidates late completions. Never derive a destination from a server filename. Accept only same-origin `/files/` paths, preserve signed query parameters and refuse redirects. Stream into a private temporary file in the chosen directory. Verify the byte count and link the completed file into place without replacing any existing entry. Transport errors omit tokens and signed URLs.

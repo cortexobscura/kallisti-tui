@@ -249,7 +249,7 @@ func (m *model) screen() string {
 	body := h - 4
 	if m.help {
 		title = "Keyboard"
-		rows = []string{" Ctrl+A / Ctrl+X  Attach / remove last file", " s           Save attachment", " t           Open / start thread", " Ctrl+F      Search messages", " +           Toggle reaction", " e / x       Edit / delete own message", " Ctrl+V      Voice / devices", " Ctrl+G      Mute live mic", " ↑↓ or j/k   Move", " Ctrl+K      Find chat / start DM", " Esc         Back / keep draft", " i / r / g   Write / reply / go to quote", " Ctrl+R      Remove reply", " Ctrl+U      Clear draft", " Ctrl+J      New line", " Enter       Open / send", " m           Read through selection", " Home / End  First / latest loaded", " ↑ at top    Load earlier history", " PgUp/Dn     Within long messages", " /quit Enter Quit from any view"}
+		rows = []string{" Ctrl+A / Ctrl+X  Attach / detach last draft file", " s           Save attachment", " t           Open / start thread", " Ctrl+F      Search messages", " +           Toggle reaction", " e / x       Edit / delete own message", " Ctrl+V      Voice / devices", " Ctrl+G      Mute live mic", " ↑↓ or j/k   Move", " Ctrl+K      Find chat / start DM", " Esc         Back / keep draft", " i / r / g   Write / reply / go to quote", " Ctrl+R      Remove reply", " Ctrl+U      Clear draft", " Ctrl+J      New line", " Enter       Open / send", " m           Read through selection", " Home / End  First / latest loaded", " ↑ at top    Load earlier history", " PgUp/Dn     Within long messages", " /quit Enter Quit from any view"}
 		hint = "Any key to return"
 	} else if m.mode == list || m.mode == search {
 		if m.mode == search {
@@ -338,7 +338,7 @@ func (m *model) screen() string {
 			rows = append(rows, make([]string, body-len(rows))...)
 			label := fmt.Sprintf(" %d attached · %s", len(names), strings.Join(names, ", "))
 			if m.mode == compose && r.pending == "" {
-				label = fmt.Sprintf(" %d attached · Ctrl+X removes %s", len(names), names[0])
+				label = fmt.Sprintf(" Draft (%d) · Ctrl+X detaches %s", len(names), names[0])
 				if len(names) > 1 {
 					label += " · " + strings.Join(names[1:], ", ")
 				}
@@ -349,6 +349,9 @@ func (m *model) screen() string {
 			status, hint = m.fileFooter(w)
 		} else if m.mode == browse && m.action == nil && len(r.current().Uploads) > 0 {
 			hint = "s save file · " + hint
+		}
+		if picks := m.pickerLines(w-side, body); len(picks) > 0 {
+			rows = picks
 		}
 		if side > 0 {
 			nav := m.sidebar(side-2, body)
