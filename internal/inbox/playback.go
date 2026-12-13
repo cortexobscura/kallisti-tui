@@ -81,7 +81,7 @@ type playback struct {
 	users    map[uint32]session.VoiceUser
 	self     uint32
 	gains    map[uint32]int
-	speakers map[uint32]time.Time
+	speakers map[uint32]speech
 }
 
 func (v *voice) route() {
@@ -95,6 +95,11 @@ func (v *voice) route() {
 		return
 	}
 	p.engine = v.engine
+	for id := range p.speakers {
+		if _, ok := v.state.Users[id]; !ok {
+			delete(p.speakers, id)
+		}
+	}
 	p.users = v.state.Users
 	p.self = v.state.Self
 	p.gains = maps.Clone(v.volumes)
@@ -114,9 +119,9 @@ func (p *playback) play(packet *session.AudioPacket) {
 		}
 		p.engine.Play(id, packet.Sequence, packet.Opus, gain)
 		if p.speakers == nil {
-			p.speakers = make(map[uint32]time.Time)
+			p.speakers = make(map[uint32]speech)
 		}
-		p.speakers[id] = time.Now()
+		p.speakers[id] = speech{packet.Context, time.Now()}
 	}
 	if packet.End {
 		p.engine.End(id)
@@ -124,11 +129,16 @@ func (p *playback) play(packet *session.AudioPacket) {
 	}
 }
 
-func (p *playback) active() map[uint32]time.Time {
+type speech struct {
+	scope session.AudioContext
+	last  time.Time
+}
+
+func (p *playback) active() map[uint32]speech {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	for id, last := range p.speakers {
-		if time.Since(last) > 400*time.Millisecond {
+	for id, talk := range p.speakers {
+		if time.Since(talk.last) > 400*time.Millisecond {
 			delete(p.speakers, id)
 		}
 	}

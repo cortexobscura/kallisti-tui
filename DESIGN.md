@@ -42,6 +42,8 @@ The pinned [desktop configuration](https://github.com/kallisti-chat/kallisti/blo
 
 Mumble sequence numbers count 10 ms units. A short gap of up to 60 ms can use Opus loss concealment while the buffer still has audio. An explicit terminator preserves the queued tail and resets sequence tracking. Long pauses start a new stream. Concealment needs a subsequent packet and cannot repair an arbitrary network stall.
 
+Incoming Mumble audio carries delivery context in protobuf field 2. Track it per sender under the playback lock. A terminator, 400 ms of inactivity, removal from the roster or a stopped playback route clears the indicator. Show whispers first, then shouts, then ordinary speech. Unknown contexts stay distinct. Outgoing packets always use target zero in field 1. The server fixture sends a whisper and a shout from a synthetic peer and checks the next room exchange.
+
 One reader feeds the mixer directly and queues up to 32 non-audio events while the terminal is busy. A full queue applies backpressure. Voice state changes wait for the UI to apply ownership and deafen changes before reading further. The device callback reads bounded PCM queues independently of Opus decoding. The voice panel refreshes diagnostics every 250 ms.
 
 ### Voice acceptance

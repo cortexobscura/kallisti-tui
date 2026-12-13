@@ -45,8 +45,8 @@ func (v *voice) rows() []voiceRow {
 		for _, id := range byRoom[r.id] {
 			u := v.state.Users[id]
 			prefix := "    "
-			if _, speaking := speakers[id]; speaking {
-				prefix = "  ● "
+			if talk, speaking := speakers[id]; speaking {
+				prefix = "  ● " + scopeLabel(talk.scope) + " "
 			}
 			label := fmt.Sprintf("%s%s  %d%%", prefix, oneLine(u.Name), v.volume(id))
 			switch {
@@ -291,6 +291,14 @@ func (m *model) voicePanel(w, h int) string {
 		count--
 	} else {
 		lines[1] = fit(v.captureLabel(), w)
+	}
+	if v.engine != nil {
+		if count > 1 {
+			lines = append(lines, fit(v.audioLine(w), w))
+			count--
+		} else {
+			lines[1] = fit(v.audioLine(w), w)
+		}
 	}
 	start := max(0, min(pos-count/2, len(rows)-count))
 	for i := range count {

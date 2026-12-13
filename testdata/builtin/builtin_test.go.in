@@ -678,7 +678,7 @@ func relayVoice(t *testing.T, ctx context.Context, from, to *session.Chat, seq u
 			t.Fatal(err)
 		}
 		if a := e.Audio; a != nil {
-			if !a.End || a.Sender != from.ID() || a.Sequence != seq || !bytes.Equal(a.Opus, silence) {
+			if a.Context != session.RoomAudio || !a.End || a.Sender != from.ID() || a.Sequence != seq || !bytes.Equal(a.Opus, silence) {
 				t.Fatalf("unexpected audio packet %+v", a)
 			}
 			return
@@ -693,6 +693,21 @@ func exerciseVoice(t *testing.T, ctx context.Context, alice, other, bob *session
 	expectVoice(t, ctx, other, mumbled.TextOnly, true, true)
 	expectSilent(t, ctx, other)
 	joinVoice(t, ctx, alice, room)
+	for i, scope := range []session.AudioContext{session.Whisper, session.Shout} {
+		bob.Targeted(ctx, t, alice.ID(), room, scope == session.Whisper, byte(120+i))
+		for {
+			e, err := alice.Next(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if a := e.Audio; a != nil {
+				if a.Sender != bob.ID() || a.Context != scope {
+					t.Fatalf("expected context %d from bob, got %+v", scope, a)
+				}
+				break
+			}
+		}
+	}
 	relayVoice(t, ctx, alice, bob, 128)
 	relayVoice(t, ctx, bob, alice, 256)
 

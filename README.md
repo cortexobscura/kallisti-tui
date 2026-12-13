@@ -207,6 +207,8 @@ If playback cannot open, the client stays in text chat without requesting a tran
 
 #### Voice detection and noise suppression
 
+**Your microphone sends to the room.** The voice bar shows **WHISPER** for audio directed to a user, **SHOUT** for audio directed to a channel and **Room** for ordinary speech. Hearing a whisper never makes your reply private. Check the sender beside each label. On small screens, **→room** shows where your voice will go. Open **Ctrl+V** for individual speaker labels.
+
 **Voice detection is on by default.** The microphone opens only after you unmute. While unmuted, sound above −45 dBFS can trigger transmission. The client includes up to 40 ms of preceding audio to preserve word beginnings and keeps sending for 300 ms through quiet pauses. This can pick up background sounds. Use **Ctrl+G** for privacy.
 
 Open **Ctrl+V** and change these settings before joining or while muted. Settings last for the current connection.

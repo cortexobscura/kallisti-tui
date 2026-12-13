@@ -61,8 +61,9 @@ func (m *model) viewerKey(key string) tea.Cmd {
 			p.viewer = &mediaViewer{}
 		}
 	case "pgdown", "pgup", "j", "k", "home", "end":
-		delta := map[string]int{"pgdown": m.height - 5, "pgup": 5 - m.height, "j": 1, "k": -1, "home": -len(v.lines), "end": len(v.lines)}
-		v.offset = max(0, min(v.offset+delta[key], len(v.lines)-m.height+4))
+		height := m.contentHeight(m.height) - 4
+		delta := map[string]int{"pgdown": height - 1, "pgup": 1 - height, "j": 1, "k": -1, "home": -len(v.lines), "end": len(v.lines)}
+		v.offset = max(0, min(v.offset+delta[key], len(v.lines)-height))
 	case "enter":
 		if v.picture != nil || v.text != "" {
 			return nil
