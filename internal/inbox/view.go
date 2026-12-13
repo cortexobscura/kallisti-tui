@@ -189,7 +189,7 @@ func (m *model) render() string {
 		if m.recovery.paused {
 			state = "Offline · R retry"
 		}
-		return fit(state, w) + "\n" + fit("q sign out", w)
+		return fit(state, w) + "\n" + fit("q quit", w)
 	}
 	if m.voice.panel {
 		return m.voicePanel(w, h)
@@ -201,7 +201,7 @@ func (m *model) render() string {
 	body := h - 4
 	if m.help {
 		title = "Keyboard"
-		rows = []string{" Ctrl+V      Voice / devices", " Ctrl+G      Mute live mic", " ↑↓ or j/k   Move", " Ctrl+K      Find chat / start DM", " Esc         Back / keep draft", " i / r       Write / reply", " Ctrl+R      Remove reply", " Ctrl+U      Clear draft", " Ctrl+J      New line", " Enter       Open / send", " m           Read through selection", " Home / End  First / latest loaded", " ↑ at top    Load earlier history", " PgUp/Dn     Within long messages", " q           Sign out"}
+		rows = []string{" Ctrl+V      Voice / devices", " Ctrl+G      Mute live mic", " ↑↓ or j/k   Move", " Ctrl+K      Find chat / start DM", " Esc         Back / keep draft", " i / r       Write / reply", " Ctrl+R      Remove reply", " Ctrl+U      Clear draft", " Ctrl+J      New line", " Enter       Open / send", " m           Read through selection", " Home / End  First / latest loaded", " ↑ at top    Load earlier history", " PgUp/Dn     Within long messages", " q           Quit"}
 		hint = "Any key to return"
 	} else if m.mode == list || m.mode == search {
 		if m.mode == search {

@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/cortexobscura/kallisti-tui/internal/inbox"
@@ -15,7 +16,15 @@ import (
 	"golang.org/x/term"
 )
 
-const usage = "usage: kallisti-tui chat|login|recover https://chat.example.org"
+const usage = `usage: kallisti-tui chat|login|recover https://chat.example.org
+       kallisti-tui profile add NAME https://chat.example.org
+       kallisti-tui profile list
+       kallisti-tui profile remove|forget NAME
+       kallisti-tui login|logout NAME
+       kallisti-tui chat [NAME]
+
+login NAME saves a session in the OS keyring. URL commands are one-shot.
+logout revokes a saved session. forget only deletes it locally`
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -63,6 +72,9 @@ func run(ctx context.Context, args []string, out io.Writer, input ask) (err erro
 		_, err = fmt.Fprintln(out, usage)
 		return err
 	}
+	if len(args) > 0 && (args[0] == "profile" || args[0] == "logout" || (args[0] == "chat" && len(args) == 1) || (len(args) == 2 && (args[0] == "chat" || args[0] == "login") && !strings.Contains(args[1], ":"))) {
+		return profileCommand(ctx, args, out, input)
+	}
 	if len(args) != 2 || (args[0] != "chat" && args[0] != "login" && args[0] != "recover") {
 		return errors.New(usage)
 	}
@@ -92,15 +104,7 @@ func run(ctx context.Context, args []string, out io.Writer, input ask) (err erro
 		s, err = session.Recover(ctx, origin, link, pw)
 	} else {
 		_, _ = fmt.Fprintln(out, "Connecting can restore a voice channel and pause push notifications.")
-		name, e := input("Account: ", false)
-		if e != nil {
-			return e
-		}
-		pw, e := input("Password: ", true)
-		if e != nil {
-			return e
-		}
-		s, err = session.Login(ctx, origin, name, pw)
+		s, err = credentials(ctx, origin, input)
 	}
 	if err != nil {
 		return err
