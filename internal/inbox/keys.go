@@ -69,6 +69,9 @@ func (m *model) key(key, text string) tea.Cmd {
 		m.help = false
 		return nil
 	}
+	if m.file != nil {
+		return m.fileKey(key, text)
+	}
 	if m.action != nil {
 		return m.actionKey(key, text)
 	}
@@ -120,6 +123,8 @@ func (m *model) key(key, text string) tea.Cmd {
 		m.help = true
 	case "q":
 		return tea.Quit
+	case "s":
+		m.startFile(false)
 	case "g":
 		q := r.current().Reply
 		if q == nil || q.ID <= 0 || q.Author == "" {
@@ -154,6 +159,7 @@ func (m *model) key(key, text string) tea.Cmd {
 		}
 	case "D":
 		if r.uncertain {
+			r.files = nil
 			r.draft = ""
 			r.reply = 0
 			r.pending = ""
@@ -263,6 +269,18 @@ func (m *model) edit(key, text string) tea.Cmd {
 		m.mode = browse
 	case "enter":
 		return m.send(r)
+	case "ctrl+a":
+		m.startFile(true)
+		if m.file != nil {
+			return m.file.suggest(m.ctx)
+		}
+	case "ctrl+x":
+		if n := len(r.files); n > 0 {
+			m.notice = "Detached from draft · " + oneLine(r.files[n-1].Name)
+			r.files = r.files[:n-1]
+		} else {
+			m.notice = "No files attached to this draft"
+		}
 	case "ctrl+r":
 		r.reply = 0
 	case "ctrl+u":

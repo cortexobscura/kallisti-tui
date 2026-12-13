@@ -77,9 +77,11 @@ Start with unread direct messages and mentions, followed by other unread convers
 | History | PgUp / PgDn | Scroll within a long message |
 | History | m | Mark through the selected message as read across devices |
 | History | i or r | Resume a draft or reply to the selected message |
+| Composer | Ctrl+A / Ctrl+X | Upload a file / remove the last attachment from this draft |
+| History | s | Save an attachment from the selected message |
 | Composer | Enter / Ctrl+J | Send / insert a newline |
 | Composer | ← → or Home / End | Move within the draft |
-| Composer | Ctrl+R / Ctrl+U | Remove the reply target / clear the draft and reply |
+| Composer | Ctrl+R / Ctrl+U | Remove the reply target / clear the text and reply, keeping attachments |
 | Composer | Esc | Keep the draft and switch to history for j/k navigation |
 | History or search | Esc | Go back |
 | Inbox or history | ? / q | Help / quit |
@@ -94,7 +96,20 @@ Opening a channel or DM focuses the composer. You can type while history loads. 
 
 Use a terminal with bracketed paste for multiline input. The composer shows line breaks as `↵` and waits for Enter to send. The server limit is 2,000 characters. A send stays pending until acknowledged. A refused send keeps its draft. Drafts stay in memory until you exit or lose access to their conversation.
 
-The sidebar appears at 82 columns. In narrower panes use Esc for the inbox and Ctrl+K to switch. Set `NO_COLOR=1` for plain text. Attachment uploads remain future work.
+The sidebar appears at 82 columns. In narrower panes use Esc for the inbox and Ctrl+K to switch. Set `NO_COLOR=1` for plain text.
+
+### Files and media
+
+1. Press **Ctrl+A** in the composer. Type a directory and part of a filename. For example, `~/Downloads/fun` can find `~/Downloads/trips/Fun day.jpg`. Use **↑/↓** to highlight a match and **Tab** to fill in its path or enter a directory. Press **Enter** on the completed path to upload to the server. You can also paste an exact path and press **Enter**.
+2. Repeat to attach more files up to the server limit. **Ctrl+X** removes the most recent attachment from the draft. Removing it does not retract the uploaded bytes. The server manages unused uploads.
+3. Add optional text and press **Enter** to send. Documents, pictures, video and audio use the same uploader in channels, DMs and threads.
+4. Press **Esc** to browse, select a message and press **s**. Use **↑/↓** to choose a file before entering a new destination filename. Press **Enter** to save or **Esc** to cancel. The TUI displays file details and saves bytes. Opening pictures and playing media are tracked in [#25](https://github.com/cortexobscura/kallisti-tui/issues/25).
+
+**Before sending**, Ctrl+X detaches the last file and keeps the text. **After sending**, selecting your message in history and pressing **x** then **y** deletes the whole message and its attachments.
+
+The picker lists the current directory until you type a filename fragment. It then searches subdirectories for those letters in order, ignoring case. It skips hidden entries and symlinks, limits each search to 20,000 entries and lists only the top level at `/`. Narrow the directory if you reach the limit.
+
+Paths are on the machine running the TUI, including over SSH. Use a relative path, an absolute path or `~/`. Enter spaces literally, without shell quotes. Uploads require a nonempty regular file within the server’s size limit. The final path component cannot be a symlink. Transfers have a two-minute timeout. Downloads require an existing directory on a filesystem with hard links. Existing files are never overwritten.
 
 ### Replies and threads
 

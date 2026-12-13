@@ -62,7 +62,7 @@ type Message struct {
 	Edited                   int64
 	Reactions                []Reaction
 	Poll, Sticker            *struct{}
-	Uploads                  []struct{}
+	Uploads                  []Upload
 	ID, Channel, At          int64
 	Author, Text, MentionAll string
 	AuthorID                 *uint32
@@ -71,6 +71,9 @@ type Message struct {
 }
 
 type Event struct {
+	Token                     string
+	UploadMax                 int64
+	MaxUploads                int
 	Thread                    Thread
 	Threads                   []Thread
 	Follows                   []int64
@@ -95,6 +98,7 @@ type Event struct {
 
 // chat has one reader. writes can run alongside it.
 type Chat struct {
+	account          *Session
 	voiceMu          sync.RWMutex
 	voice            VoiceState
 	opened           bool
@@ -132,7 +136,8 @@ func (s *Session) Open(ctx context.Context) (*Chat, error) {
 		return nil, ErrDisconnected
 	}
 	ws.SetReadLimit(maxPayload + 1)
-	c := &Chat{ws: ws}
+	snapshot := *s
+	c := &Chat{ws: ws, account: &snapshot}
 	if ws.Subprotocol() != "kallisti" || ws.Write(ctx, websocket.MessageBinary, handshake(s.Name)) != nil {
 		_ = c.Close()
 		return nil, errors.New("session handshake failed")
@@ -270,7 +275,7 @@ func decodeEvent(data []byte) (Event, error) {
 			return Event{}, errors.New("invalid thread follows")
 		}
 		return Event{Type: header.Type, Follows: update.Threads}, nil
-	case "thread", "thread-deleted", "search-results", "ready", "message", "history", "dm", "message-edited", "message-deleted", "messages-deleted":
+	case "upload-token", "thread", "thread-deleted", "search-results", "ready", "message", "history", "dm", "message-edited", "message-deleted", "messages-deleted":
 		var ev Event
 		if json.Unmarshal(data, &ev) != nil {
 			return Event{}, errors.New("invalid chat payload")
@@ -319,10 +324,32 @@ func (c *Chat) History(ctx context.Context, channel int64) error {
 }
 
 func (c *Chat) Send(ctx context.Context, channel, reply int64, text, nonce string) error {
+	return c.SendFiles(ctx, channel, reply, text, nonce, nil)
+}
+
+func (c *Chat) RequestUpload(ctx context.Context) error {
+	return c.write(ctx, map[string]string{"type": "upload-token"})
+}
+
+func (c *Chat) SendFiles(ctx context.Context, channel, reply int64, text, nonce string, files []Upload) error {
 	if nonce == "" || len(nonce) > 64 {
 		return errors.New("invalid send nonce")
 	}
-	return c.write(ctx, map[string]any{"type": "send", "channel": channel, "reply": reply, "text": text, "nonce": nonce})
+	req := map[string]any{"type": "send", "channel": channel, "reply": reply, "text": text, "nonce": nonce}
+	if len(files) > 0 {
+		if len(files) > c.Initial.MaxUploads {
+			return errors.New("too many attachments")
+		}
+		keys := make([]map[string]string, len(files))
+		for i, file := range files {
+			if file.Key == "" {
+				return errors.New("missing attachment key")
+			}
+			keys[i] = map[string]string{"key": file.Key}
+		}
+		req["uploads"] = keys
+	}
+	return c.write(ctx, req)
 }
 
 func (c *Chat) Older(ctx context.Context, channel, before int64) error {

@@ -11,11 +11,12 @@ const quitCommand = "/quit"
 // only explicit keystrokes can form a command. keep the inbox slash search
 // live and leave existing drafts, arbitrary messages and pasted text alone.
 func (m *model) slash(key string) (bool, tea.Cmd) {
+	filing := m.file != nil && !m.voice.panel
 	finding := m.find.open && !m.voice.panel
 	editing := m.action != nil && !m.voice.panel && (m.action.key == "t" || m.action.key == "e" || m.action.key == "+")
-	overlay := finding || editing || m.chat == nil || m.voice.panel || m.help || m.mode == browse
+	overlay := filing || finding || editing || m.chat == nil || m.voice.panel || m.help || m.mode == browse
 	if m.command == "" {
-		if (finding && m.find.query != "") || (editing && m.action.value != "") {
+		if (filing && m.file.path != "") || (finding && m.find.query != "") || (editing && m.action.value != "") {
 			return false, nil
 		}
 		if !overlay {
@@ -62,6 +63,10 @@ func (m *model) slash(key string) (bool, tea.Cmd) {
 			}
 			return true, nil
 		}
+	}
+	if filing {
+		m.fileKey("", prefix)
+		return prefix == "/" && key == "/", nil
 	}
 	if finding || editing {
 		if finding {

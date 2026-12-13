@@ -80,7 +80,7 @@ func (m *model) sidebar(w, h int) []string {
 			} else if r.latest > r.read {
 				badge = " •"
 			}
-			if r.draft != "" {
+			if r.hasDraft() {
 				badge += " ~"
 			}
 		} else {
@@ -119,10 +119,18 @@ func messageLines(msg session.Message, w int) []string {
 		}
 	}
 	text := clean(msg.Text)
-	if text == "" {
+	if text == "" && len(msg.Uploads) == 0 {
 		text = "[non-text message]"
 	}
-	lines = append(lines, strings.Split(ansi.Hardwrap(text, w, true), "\n")...)
+	if text != "" {
+		lines = append(lines, strings.Split(ansi.Hardwrap(text, w, true), "\n")...)
+	}
+	for _, file := range msg.Uploads {
+		lines = append(lines, strings.Split(ansi.Hardwrap("▸ "+fileLabel(file), w, true), "\n")...)
+		if file.Description != "" {
+			lines = append(lines, fit("  "+oneLine(file.Description), w))
+		}
+	}
 	if t := msg.Thread; t != nil {
 		lines = append(lines, fit(fmt.Sprintf("↳ %s · %d replies · t open", oneLine(t.Name), t.Replies), w))
 	}
@@ -241,7 +249,7 @@ func (m *model) screen() string {
 	body := h - 4
 	if m.help {
 		title = "Keyboard"
-		rows = []string{" t           Open / start thread", " Ctrl+F      Search messages", " +           Toggle reaction", " e / x       Edit / delete own message", " Ctrl+V      Voice / devices", " Ctrl+G      Mute live mic", " ↑↓ or j/k   Move", " Ctrl+K      Find chat / start DM", " Esc         Back / keep draft", " i / r / g   Write / reply / go to quote", " Ctrl+R      Remove reply", " Ctrl+U      Clear draft", " Ctrl+J      New line", " Enter       Open / send", " m           Read through selection", " Home / End  First / latest loaded", " ↑ at top    Load earlier history", " PgUp/Dn     Within long messages", " /quit Enter Quit from any view"}
+		rows = []string{" Ctrl+A / Ctrl+X  Attach / detach last draft file", " s           Save attachment", " t           Open / start thread", " Ctrl+F      Search messages", " +           Toggle reaction", " e / x       Edit / delete own message", " Ctrl+V      Voice / devices", " Ctrl+G      Mute live mic", " ↑↓ or j/k   Move", " Ctrl+K      Find chat / start DM", " Esc         Back / keep draft", " i / r / g   Write / reply / go to quote", " Ctrl+R      Remove reply", " Ctrl+U      Clear draft", " Ctrl+J      New line", " Enter       Open / send", " m           Read through selection", " Home / End  First / latest loaded", " ↑ at top    Load earlier history", " PgUp/Dn     Within long messages", " /quit Enter Quit from any view"}
 		hint = "Any key to return"
 	} else if m.mode == list || m.mode == search {
 		if m.mode == search {
@@ -262,7 +270,7 @@ func (m *model) screen() string {
 		if m.mode != compose && status == "" && r.more {
 			status = "↑ at top for earlier history"
 		}
-		if m.mode != compose && r.draft != "" && status == "" {
+		if m.mode != compose && r.hasDraft() && status == "" {
 			status = "Draft saved · i to resume"
 		}
 		if r.pending != "" {
@@ -290,7 +298,7 @@ func (m *model) screen() string {
 					}
 				}
 			}
-			hint = "Enter send   Esc browse   Ctrl+J newline   Ctrl+R unreply"
+			hint = "Enter send   Esc browse   Ctrl+A attach   Ctrl+J newline   Ctrl+R unreply"
 			before := strings.ReplaceAll(r.draft[:r.cursor], "\n", "↵ ")
 			after := strings.ReplaceAll(r.draft[r.cursor:], "\n", "↵ ")
 			before = ansi.TruncateLeft(before, max(0, ansi.StringWidth(before)-w+6), "…")
@@ -306,17 +314,44 @@ func (m *model) screen() string {
 		if w >= 82 {
 			side = 24
 		}
-		if r.thread != nil && body > 1 {
+		timelineHeight := body
+		if len(r.files) > 0 {
+			timelineHeight--
+		}
+		if r.thread != nil && timelineHeight > 1 {
 			context := "Original message deleted"
 			if q := r.thread.Quote; q != nil && q.Author != "" {
 				context = oneLine(q.Author) + " · " + oneLine(q.Text)
 			}
-			rows = append([]string{m.paint(fit(" ↳ "+context, w-side), accent)}, m.timeline(w-side, body-1)...)
+			rows = append([]string{m.paint(fit(" ↳ "+context, w-side), accent)}, m.timeline(w-side, timelineHeight-1)...)
 			if m.mode == browse && m.action == nil {
 				hint = "Esc parent  i write  r reply  + react  e edit  x delete  m read  ? keys"
 			}
 		} else {
-			rows = m.timeline(w-side, body)
+			rows = m.timeline(w-side, timelineHeight)
+		}
+		if len(r.files) > 0 {
+			names := make([]string, len(r.files))
+			for i, file := range r.files {
+				names[len(names)-1-i] = oneLine(file.Name)
+			}
+			rows = append(rows, make([]string, body-len(rows))...)
+			label := fmt.Sprintf(" %d attached · %s", len(names), strings.Join(names, ", "))
+			if m.mode == compose && r.pending == "" {
+				label = fmt.Sprintf(" Draft (%d) · Ctrl+X detaches %s", len(names), names[0])
+				if len(names) > 1 {
+					label += " · " + strings.Join(names[1:], ", ")
+				}
+			}
+			rows[body-1] = m.paint(fit(label, w-side), accent)
+		}
+		if m.file != nil {
+			status, hint = m.fileFooter(w)
+		} else if m.mode == browse && m.action == nil && len(r.current().Uploads) > 0 {
+			hint = "s save file · " + hint
+		}
+		if picks := m.pickerLines(w-side, body); len(picks) > 0 {
+			rows = picks
 		}
 		if side > 0 {
 			nav := m.sidebar(side-2, body)

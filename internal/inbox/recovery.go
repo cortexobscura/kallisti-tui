@@ -49,6 +49,7 @@ type recovery struct {
 }
 
 type draft struct {
+	files       []session.Upload
 	direct      bool
 	peer        uint32
 	text, nonce string
@@ -69,14 +70,15 @@ func (m *model) interrupt(reason error) tea.Cmd {
 		m.detach()
 		m.detach = nil
 	}
+	m.closeFile()
 	m.chat = nil
 	m.recovery = recovery{drafts: map[int64]draft{}}
 	if m.active != nil && (m.mode == browse || m.mode == compose) {
 		m.recovery.active = m.active.id
 	}
 	for id, r := range m.rooms {
-		if r.draft != "" || r.reply != 0 {
-			m.recovery.drafts[id] = draft{direct: r.direct, peer: r.peerID, text: r.draft, nonce: r.pending, cursor: r.cursor, reply: r.reply, sentAt: r.sentAt}
+		if r.hasDraft() || r.reply != 0 {
+			m.recovery.drafts[id] = draft{files: r.files, direct: r.direct, peer: r.peerID, text: r.draft, nonce: r.pending, cursor: r.cursor, reply: r.reply, sentAt: r.sentAt}
 		}
 	}
 	m.starts = nil
@@ -150,6 +152,7 @@ func (m *model) restore(v connected) tea.Cmd {
 		if r == nil || r.direct != d.direct || r.peerID != d.peer {
 			continue
 		}
+		r.files = d.files
 		r.draft = d.text
 		r.cursor = d.cursor
 		r.reply = d.reply
