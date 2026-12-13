@@ -144,6 +144,11 @@ func (m *model) findEvent(e session.Event) tea.Cmd {
 		if !f.pending || e.Text != f.query {
 			return nil
 		}
+		for _, t := range e.Threads {
+			if m.rooms[t.ID] == nil {
+				m.addThread(t)
+			}
+		}
 		f.pending = false
 		f.results = slices.Clone(e.Messages[:min(25, len(e.Messages))])
 		f.status = ""

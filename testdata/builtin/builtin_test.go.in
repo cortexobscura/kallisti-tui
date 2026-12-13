@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
@@ -331,6 +332,41 @@ func runSession(t *testing.T, lobby bool) {
 	if results := event(bob, "search-results", ""); results.Text != "hi bob" || len(results.Messages) != 0 {
 		t.Fatal("deleted message remained searchable")
 	}
+	// replenish five requests at the server’s five-per-second limit after the initial burst.
+	time.Sleep(1100 * time.Millisecond)
+	check(again.CreateThread(ctx, original.ID, "side discussion"))
+	thread := event(again, "thread", "").Thread
+	if thread.ID == 0 || thread.Channel != channel || thread.Start != original.ID || thread.Name != "side discussion" || thread.Quote == nil || thread.Quote.Text != "updated" {
+		t.Fatal("wrong thread or starter quote")
+	}
+	if live := event(bob, "thread", "").Thread; live.ID != thread.ID {
+		t.Fatal("thread creation not synced")
+	}
+	check(again.Send(ctx, thread.ID, 0, "proposal", "thread-post"))
+	post := event(again, "message", "thread-post").Message
+	if observed := event(bob, "message", "").Message; observed.ID != post.ID || observed.Channel != thread.ID || observed.Text != "proposal" {
+		t.Fatal("missing live thread message")
+	}
+	check(bob.Send(ctx, thread.ID, post.ID, "accepted", "thread-reply"))
+	answer := event(bob, "message", "thread-reply").Message
+	if observed := event(again, "message", "").Message; observed.ID != answer.ID || observed.Channel != thread.ID || observed.Reply == nil || observed.Reply.ID != post.ID || observed.Reply.Text != "proposal" {
+		t.Fatal("wrong live thread reply")
+	}
+	check(again.History(ctx, thread.ID))
+	discussion := event(again, "history", "")
+	if discussion.Channel != thread.ID || len(discussion.Messages) != 2 || discussion.Messages[0].ID != post.ID || discussion.Messages[1].ID != answer.ID || discussion.Messages[1].Reply == nil || discussion.Messages[1].Reply.ID != post.ID {
+		t.Fatal("wrong thread history")
+	}
+	check(again.History(ctx, channel))
+	parent := event(again, "history", "").Messages
+	if len(parent) != 1 || parent[0].ID != original.ID || parent[0].Thread == nil || parent[0].Thread.ID != thread.ID || parent[0].Thread.Replies != 2 {
+		t.Fatal("wrong thread summary in parent history")
+	}
+	check(again.Search(ctx, "accepted"))
+	hits := event(again, "search-results", "")
+	if len(hits.Messages) != 1 || hits.Messages[0].ID != answer.ID || len(hits.Threads) != 1 || hits.Threads[0].ID != thread.ID {
+		t.Fatal("missing thread search context")
+	}
 	check(account.Logout(ctx))
 	revoked(again)
 	// wait for the server to remove the text session before disconnecting voice.
@@ -362,6 +398,9 @@ func runSession(t *testing.T, lobby bool) {
 	}
 	only := open(resumed)
 	defer only.Close()
+	if !slices.Contains(only.Initial.Follows, thread.ID) || len(only.Initial.Threads) != 1 || only.Initial.Threads[0].ID != thread.ID || only.Initial.Threads[0].Replies != 2 {
+		t.Fatal("thread missing after login")
+	}
 	want := general
 	if lobby {
 		want = 0
@@ -440,6 +479,9 @@ func runSession(t *testing.T, lobby bool) {
 	check(b.srv.SetPrivate(admin.ID(), channels[0].Mumble, true, nil))
 	restricted := open(current)
 	defer restricted.Close()
+	if len(restricted.Initial.Threads) != 0 {
+		t.Fatal("thread visible after parent access revoked")
+	}
 	for _, ch := range restricted.Channels {
 		if ch.ID == channel {
 			t.Fatal("revoked channel still listed")

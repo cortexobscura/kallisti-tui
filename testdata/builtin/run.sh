@@ -21,7 +21,7 @@ cp testdata/builtin/builtin_test.go.in "$tmp/server/cmd/server/tui_test.go"
 cd "$tmp/server"
 unset MUMBLED_SUPERUSER_PASSWORD
 export GOWORK=off
-tests='TestTUISession|TestResyncAfterOverflow|TestNonceRetryAfterPrivateAccessRevoked|TestPrivateTextChannelsAreOnlyForWhoSeesTheirMirror|TestChallenge|TestTextOnlySessionsNeitherHearNorSpeak|TestOnlineCountsTextOnlySessions|TestTheLobbyDoesNotRestoreTheLastChannel|TestWantsPush|TestPushes|TestEditAndDeleteOwnMessages|TestSearch|TestSearchTextHasALimit|TestReactionsGoToEveryone|TestOnlyEmojiAreReactions'
+tests='TestTUISession|TestResyncAfterOverflow|TestNonceRetryAfterPrivateAccessRevoked|TestPrivateTextChannelsAreOnlyForWhoSeesTheirMirror|TestChallenge|TestTextOnlySessionsNeitherHearNorSpeak|TestOnlineCountsTextOnlySessions|TestTheLobbyDoesNotRestoreTheLastChannel|TestWantsPush|TestPushes|TestEditAndDeleteOwnMessages|TestSearch|TestSearchTextHasALimit|TestReactionsGoToEveryone|TestOnlyEmojiAreReactions|TestThreadsAreChatsOfTheirOwn|TestThreadRightsAreTheParentChannels|TestFollowingThreads|TestArchivingThreads'
 log="$tmp/integration.log"
 if ! go test -race -count=1 -timeout=60s -v ./cmd/server ./internal/auth ./internal/mumbled ./internal/sidecar \
   -run "^($tests)\$" > "$log" 2>&1; then

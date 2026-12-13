@@ -67,6 +67,8 @@ Start with unread direct messages and mentions, followed by other unread convers
 | Inbox | Enter | Open the conversation and start typing immediately |
 | Inbox, history or composer | Ctrl+K | Filter conversations and registered people by name, then Enter to open a chat or start a DM |
 | Inbox, history or composer | Ctrl+F | Search message text across accessible chats and DMs |
+| History | t | Open or start a thread on the selected channel message |
+| History | g | Go to the quoted message in a reply |
 | History | + | Choose a reaction or type an emoji |
 | History | e | Edit your own message |
 | History | x | Review your own message before deleting it |
@@ -92,7 +94,15 @@ Opening a channel or DM focuses the composer. You can type while history loads. 
 
 Use a terminal with bracketed paste for multiline input. The composer shows line breaks as `↵` and waits for Enter to send. The server limit is 2,000 characters. A send stays pending until acknowledged. A refused send keeps its draft. Drafts stay in memory until you exit or lose access to their conversation.
 
-The sidebar appears at 82 columns. In narrower panes use Esc for the inbox and Ctrl+K to switch. Set `NO_COLOR=1` for plain text. Attachments and threads remain future work.
+The sidebar appears at 82 columns. In narrower panes use Esc for the inbox and Ctrl+K to switch. Set `NO_COLOR=1` for plain text. Attachment uploads remain future work.
+
+### Replies and threads
+
+Press **Esc** to browse and **j/k** to select a message. Press **r** to quote it in the same conversation. **Ctrl+R** removes the quote and keeps your text. On a reply, **g** selects the original without moving the read marker. For older quotes, repeat **g** to load one earlier page at a time.
+
+Press **t** on a channel message to open its thread. If there is none, enter a name (1–100 characters) and press **Enter**. The original stays above the discussion. Type immediately, or use **Esc** to browse and **r** to quote a thread message. **Esc** from thread history returns to the parent channel. Each conversation keeps its own draft.
+
+Kallisti follows threads you start, write in or are mentioned in. Followed threads appear in the inbox. Use **Ctrl+K** to find other active threads by name. Archived threads can also be opened from their original messages or message search. Sending a message reopens an archived thread. DMs and threads support replies only. Thread administration and a dedicated archive browser are outside this release.
 
 ### Message actions
 
@@ -106,7 +116,7 @@ The timeline waits for the server to confirm each change. Dismissing a pending a
 
 ### Message search
 
-Press **Ctrl+F**, type up to 200 characters and press **Enter**. The server returns up to 25 matches. Use **↑/↓** to select a result and **PgUp/PgDn** to read its preview. **Enter** opens the selected message in history without marking it read. For older matches, each Enter loads one more history page until the message is reached. Results outside the inbox, including threads, are preview-only.
+Press **Ctrl+F**, type up to 200 characters and press **Enter**. The server returns up to 25 matches. Use **↑/↓** to select a result and **PgUp/PgDn** to read its preview. **Enter** opens the selected message in history without marking it read. For older matches, each Enter loads one more history page until the message is reached. Thread hits open in their own history, including archived threads when the server supplies their details. Unavailable conversations are preview-only.
 
 **Ctrl+U** clears the search. **Esc** returns to your previous view. Use **/** in the inbox to find conversations and people by name.
 

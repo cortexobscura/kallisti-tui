@@ -12,7 +12,7 @@ const quitCommand = "/quit"
 // live and leave existing drafts, arbitrary messages and pasted text alone.
 func (m *model) slash(key string) (bool, tea.Cmd) {
 	finding := m.find.open && !m.voice.panel
-	editing := m.action != nil && !m.voice.panel && (m.action.key == "e" || m.action.key == "+")
+	editing := m.action != nil && !m.voice.panel && (m.action.key == "t" || m.action.key == "e" || m.action.key == "+")
 	overlay := finding || editing || m.chat == nil || m.voice.panel || m.help || m.mode == browse
 	if m.command == "" {
 		if (finding && m.find.query != "") || (editing && m.action.value != "") {
