@@ -84,3 +84,20 @@ func RestoreTLS(tr http.RoundTripper, origin, secret string) (*Session, error) {
 	}
 	return s, err
 }
+
+// only the synthetic peer sends targeted audio. the client always sends to the room.
+func (c *Chat) Targeted(ctx context.Context, t *testing.T, user, room uint32, whisper bool, seq byte) {
+	t.Helper()
+	target := &pb.VoiceTarget_Target{ChannelId: &room}
+	if whisper {
+		target = &pb.VoiceTarget_Target{Session: []uint32{user}}
+	}
+	msg := &pb.VoiceTarget{Id: proto.Uint32(1), Targets: []*pb.VoiceTarget_Target{target}}
+	if err := c.ws.Write(ctx, websocket.MessageBinary, mumble.MessageFrame(mumble.TypeVoiceTarget, msg)); err != nil {
+		t.Fatal(err)
+	}
+	packet := []byte{0, 8, 1, 32, seq, 42, 3, 0xf8, 0xff, 0xfe}
+	if err := c.ws.Write(ctx, websocket.MessageBinary, mumble.EncodeFrame(mumble.TypeUDPTunnel, packet)); err != nil {
+		t.Fatal(err)
+	}
+}

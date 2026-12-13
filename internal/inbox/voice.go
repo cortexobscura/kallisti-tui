@@ -22,6 +22,7 @@ type sound interface {
 }
 
 type voice struct {
+	recording         []uint32
 	capture           audio.CaptureOptions
 	state             session.VoiceState
 	panel, confirming bool

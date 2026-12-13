@@ -110,7 +110,7 @@ func TestVoiceControls(t *testing.T) {
 	if s.starts != 0 || s.gain != 90 || !strings.Contains(m.render(), "●") {
 		t.Fatal(m.render())
 	}
-	m.voice.outputPath.speakers[11] = time.Now().Add(-time.Second)
+	m.voice.outputPath.speakers[11] = speech{last: time.Now().Add(-time.Second)}
 
 	if strings.Contains(m.render(), "●") {
 		t.Fatal("stale speaker")

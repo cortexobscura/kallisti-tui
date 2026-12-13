@@ -64,7 +64,7 @@ func (m *model) findKey(key, text string) tea.Cmd {
 		if len(f.results) == 0 {
 			return nil
 		}
-		_, step := f.layout(m.height)
+		_, step := f.layout(m.contentHeight(m.height))
 		if key == "pgup" {
 			f.offset = max(0, f.offset-step)
 		} else {
@@ -231,9 +231,12 @@ func (m *model) findView(w, h int) string {
 	f := &m.find
 	q := ansi.TruncateLeft(f.query, max(0, ansi.StringWidth(f.query)-w+12), "…")
 	lines := []string{m.paint(fit("Messages  "+q+"▏", w), accent), fit(m.voice.status(), w)}
+	if m.voice.engine != nil {
+		lines = append(lines, fit(m.voice.audioLine(w), w))
+	}
 	status, hint := f.status, "Enter search · Esc cancel"
 	if len(f.results) > 0 {
-		rows, preview := f.layout(h)
+		rows, preview := f.layout(m.contentHeight(h))
 		start := max(0, min(f.index-rows/2, len(f.results)-rows))
 		for i := start; i < start+rows; i++ {
 			hit := f.results[i]

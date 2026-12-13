@@ -94,6 +94,7 @@ func newModel(ctx context.Context, c *session.Chat, server, me string) *model {
 	m.voice.state = c.Voice()
 	m.mention = regexp.MustCompile(`(?i)(?:^|[\s\p{Z}({\[,:])@` + regexp.QuoteMeta(me) + `(?:$|[^\p{L}\p{N}_@.-]|[@.](?:$|[^\p{L}\p{N}]))`)
 	e := c.Initial
+	m.voice.recording = e.Recording
 	m.roles, m.restrictions = e.Roles, e.ReadOnly
 	for _, ch := range c.Channels {
 		m.add(ch.ID, "#"+ch.Name, false).mirror = ch.Mumble
@@ -239,6 +240,8 @@ func (m *model) receive(e session.Event) tea.Cmd {
 	}
 	r := m.rooms[e.Channel]
 	switch e.Type {
+	case "recording":
+		m.voice.recording = e.Recording
 	case "channels":
 		return m.updateChannels(e)
 	case "roles":

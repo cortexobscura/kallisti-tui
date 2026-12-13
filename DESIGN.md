@@ -20,6 +20,8 @@ Target Kallisti servers. Implement the Mumble protocol features Kallisti needs. 
 
 ## Voice behavior
 
+The ready recording list and each live recording event supply a complete set of voice room IDs. An empty list clears every marker. The join prompt checks its target on each render. The status bar tracks the local audio room or, when audio is off, the current server presence. A new connection starts with its own snapshot.
+
 The server chooses the initial room. The voice panel distinguishes server presence from local audio. A second session can be text-only. Opening a conversation never moves voice. The terminal asks for confirmation before every join, including a possible handoff. It opens playback first so a missing output cannot displace another session.
 
 The single WebSocket reader applies Mumble roster deltas and separates binary Opus packets from JSON chat. Each join requests self-mute and clears self-deafen. A pending join completes when both the room and flags match. Only a separate unmute followed by server confirmation opens capture. A mute, deafen, leave, moderation restriction, room move, takeover or disconnect stops capture. A stale acknowledgement cannot reopen a closed device. Audio writes check the original room, ownership and mute state. The server has no atomic ownership check for simultaneous moves from different devices.
@@ -39,6 +41,8 @@ Optional RNNoise processes two 480-sample blocks before detection and encoding. 
 The pinned [desktop configuration](https://github.com/kallisti-chat/kallisti/blob/c52d1c80e15e38c6c28e8d96c4356aef4c663026/apps/desktop/src-tauri/tauri.conf.json) builds the web frontend. Its [low buffer preset](https://github.com/kallisti-chat/kallisti/blob/c52d1c80e15e38c6c28e8d96c4356aef4c663026/apps/web/src/lib/voice/buffer.ts) starts with 60 ms and allows 240 ms of extra headroom. The TUI starts at the same 60 ms. At a restart it adds four times the smoothed variation between packet arrival intervals and sender timestamps, up to 140 ms total startup delay. Playback runs at normal speed throughout a continuous stream.
 
 Mumble sequence numbers count 10 ms units. A short gap of up to 60 ms can use Opus loss concealment while the buffer still has audio. An explicit terminator preserves the queued tail and resets sequence tracking. Long pauses start a new stream. Concealment needs a subsequent packet and cannot repair an arbitrary network stall.
+
+Incoming Mumble audio carries delivery context in protobuf field 2. Track it per sender under the playback lock. A terminator, 400 ms of inactivity, removal from the roster or a stopped playback route clears the indicator. Show whispers first, then shouts, then ordinary speech. Unknown contexts stay distinct. Outgoing packets always use target zero in field 1. The server fixture sends a whisper and a shout from a synthetic peer and checks the next room exchange.
 
 One reader feeds the mixer directly and queues up to 32 non-audio events while the terminal is busy. A full queue applies backpressure. Voice state changes wait for the UI to apply ownership and deafen changes before reading further. The device callback reads bounded PCM queues independently of Opus decoding. The voice panel refreshes diagnostics every 250 ms.
 

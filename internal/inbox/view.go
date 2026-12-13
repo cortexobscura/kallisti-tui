@@ -222,9 +222,19 @@ func (m *model) render() string {
 	return screen[:strings.LastIndexByte(screen, '\n')+1] + m.paint(fit(hint, m.width), accent)
 }
 
+func (m *model) contentHeight(h int) int {
+	if m.voice.engine != nil {
+		return h - 1
+	}
+	return h
+}
+
 func (m *model) screen() string {
 	w, h := m.width, m.height
 	if w < 16 || h < 7 {
+		if m.voice.recorded() {
+			return fit(m.voice.status(), w)
+		}
 		if m.voice.mic != nil {
 			return fit("MIC LIVE Ctrl+G", w)
 		}
@@ -247,7 +257,7 @@ func (m *model) screen() string {
 	hint := "↑↓ choose   Enter open   Ctrl+K chats   Ctrl+F messages   ? help   q quit"
 	status := m.notice
 	var rows []string
-	body := h - 4
+	body := m.contentHeight(h) - 4
 	if m.help {
 		title = "Keyboard"
 		rows = []string{" Ctrl+A / Ctrl+X  Attach / detach last draft file", " o / s       Open / save attachment", " t           Open / start thread", " Ctrl+F      Search messages", " +           Toggle reaction", " e / x       Edit / delete own message", " Ctrl+V      Voice / devices", " Ctrl+G      Mute live mic", " ↑↓ or j/k   Move", " Ctrl+K      Find chat / start DM", " Esc         Back / keep draft", " i / r / g   Write / reply / go to quote", " Ctrl+R      Remove reply", " Ctrl+U      Clear draft", " Ctrl+J      New line", " Enter       Open / send", " m           Read through selection", " Home / End  First / latest loaded", " ↑ at top    Load earlier history", " PgUp/Dn     Within long messages", " /quit Enter Quit from any view"}
@@ -377,10 +387,13 @@ func (m *model) screen() string {
 		header = fit(header, w-ansi.StringWidth(identity)) + identity
 	}
 	bar := " Ctrl+V voice · " + m.voice.status()
-	if m.voice.engine != nil || m.voice.pending != nil {
+	if m.voice.engine != nil || m.voice.pending != nil || m.voice.recorded() {
 		bar = " " + m.voice.status() + " · Ctrl+V"
 	}
 	lines := []string{m.paint(fit(header, w), accent), m.paint(fit(bar, w), accent)}
+	if m.voice.engine != nil {
+		lines = append(lines, fit(m.voice.audioLine(w), w))
+	}
 	for i := range body {
 		line := ""
 		if i < len(rows) {

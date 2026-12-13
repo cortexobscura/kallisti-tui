@@ -181,9 +181,9 @@ func (m *model) key(key, text string) tea.Cmd {
 			return m.older(r)
 		}
 	case "pgdown":
-		r.offset += max(1, m.height-8)
+		r.offset += max(1, m.contentHeight(m.height)-8)
 	case "pgup":
-		r.offset = max(0, r.offset-max(1, m.height-8))
+		r.offset = max(0, r.offset-max(1, m.contentHeight(m.height)-8))
 	case "home":
 		r.selected = 0
 		r.offset = 0

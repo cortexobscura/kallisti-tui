@@ -45,8 +45,8 @@ func (v *voice) rows() []voiceRow {
 		for _, id := range byRoom[r.id] {
 			u := v.state.Users[id]
 			prefix := "    "
-			if _, speaking := speakers[id]; speaking {
-				prefix = "  ● "
+			if talk, speaking := speakers[id]; speaking {
+				prefix = "  ● " + scopeLabel(talk.scope) + " "
 			}
 			label := fmt.Sprintf("%s%s  %d%%", prefix, oneLine(u.Name), v.volume(id))
 			switch {
@@ -223,7 +223,23 @@ func (v *voice) captureLabel() string {
 	return " a " + mode + " · n RNNoise " + noise
 }
 
+func (v *voice) recorded() bool {
+	if v.engine != nil {
+		return slices.Contains(v.recording, v.room)
+	}
+	self, ok := v.state.Users[v.state.Self]
+	return ok && self.Room != session.TextOnly && slices.Contains(v.recording, self.Room)
+}
+
 func (v *voice) status() string {
+	prefix := ""
+	if v.recorded() {
+		prefix = "REC · "
+	}
+	return prefix + v.micStatus()
+}
+
+func (v *voice) micStatus() string {
 	self := v.self()
 	if v.mic != nil {
 		state := "listening"
@@ -276,12 +292,23 @@ func (m *model) voicePanel(w, h int) string {
 	} else {
 		lines[1] = fit(v.captureLabel(), w)
 	}
+	if v.engine != nil {
+		if count > 1 {
+			lines = append(lines, fit(v.audioLine(w), w))
+			count--
+		} else {
+			lines[1] = fit(v.audioLine(w), w)
+		}
+	}
 	start := max(0, min(pos-count/2, len(rows)-count))
 	for i := range count {
 		line := ""
 		if n := start + i; n < len(rows) {
 			r := rows[n]
 			line = "  " + r.label
+			if !r.user && slices.Contains(v.recording, r.id) {
+				line = "  REC · " + r.label
+			}
 			if !r.user && v.engine != nil && r.id == v.room {
 				line += " · joined"
 			}
@@ -303,6 +330,9 @@ func (m *model) voicePanel(w, h int) string {
 	}
 	if v.confirming {
 		message = "Join " + oneLine(v.state.Rooms[v.target]) + " muted?"
+		if slices.Contains(v.recording, v.target) {
+			message = "RECORDING · " + message
+		}
 		hint = "y join · n cancel"
 		if v.self().Room == session.TextOnly {
 			hint = "y take voice from other device · n cancel"

@@ -100,3 +100,16 @@ func TestVoiceTerminator(t *testing.T) {
 		}
 	}
 }
+
+func TestAudioDeliveryContext(t *testing.T) {
+	for raw, want := range map[uint64]AudioContext{0: RoomAudio, 1: Shout, 2: Whisper, 3: Listener, 44: 44} {
+		body := number(number([]byte{0}, 2, raw), 3, 11)
+		packet := decodeAudio(fieldString(body, 5, "opus"))
+		if packet == nil || packet.Context != want || packet.Sender != 11 {
+			t.Fatal(packet)
+		}
+	}
+	if decodeAudio(number(number(number([]byte{0}, 2, 1<<32+2), 3, 11), 16, 1)) != nil {
+		t.Fatal("overflow changed scope")
+	}
+}
