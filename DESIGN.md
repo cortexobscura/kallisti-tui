@@ -117,7 +117,11 @@ Explicitly opening a room focuses its composer. The draft accepts input while hi
 
 One-shot `chat` shares the login and logout lifecycle of the one-shot account check. Bubble Tea runs a single update loop with one outstanding socket read. A ten-second timer sends Mumble pings. During startup the session buffers up to 64 events while waiting for chat readiness and mute confirmation.
 
-Room state is keyed by channel ID, including DMs. The initial inbox uses server read marks, mention counts and DM peers. Live replies and mentions update badges. A DM announcement can precede every incoming message, so only a matching user-initiated request changes focus. Marking read is explicit and waits for the server echo. Partial read changes can leave the mention count approximate when older history is unloaded.
+Room state is keyed by channel ID, including DMs and threads. Each thread has its own history, draft, reply target and read marker. Index threads by starting message for quick navigation. Keep the parent selection intact. A deleted starter leaves its discussion accessible. A thread deletion closes that room and returns an active reader to the parent.
+
+The ready snapshot provides active threads and followed IDs. Live follows events carry IDs in the threads field, while history and search carry thread metadata. Keep unfollowed threads discoverable through conversation search without filling the inbox. Open a newly created thread only on a matching parent and starter broadcast while the request is pending. The server allows one thread per starter. Quoted replies use the existing send nonce and reply ID in any room. Jumping to a quote requests one earlier page per keystroke.
+
+The initial inbox uses server read marks, mention counts and DM peers. Live replies and mentions update badges. A DM announcement can precede every incoming message, so only a matching user-initiated request changes focus. Marking read is explicit and waits for the server echo. Partial read changes can leave the mention count approximate when older history is unloaded.
 
 History pages merge by message ID and preserve the selected message. Drafts stay attached to their room until a matching send nonce returns. The client never retries an uncertain send automatically. Session exit discards the in-memory cache, including drafts. Loaded history is cleared on reconnect. Continuous sessions still need bounded history eviction.
 
@@ -129,7 +133,7 @@ Actions capture a message ID and channel. For edit and delete, the TUI compares 
 
 Reactions carry the complete list for one message. The event uses a numeric message ID where the edit event uses an object. Apply live counts to loaded messages and retain updates racing a history request. The client waits up to eight seconds for a matching broadcast and never retries a mutation automatically.
 
-Message search sends an explicit query over the authenticated chat socket. Correlate replies by echoed query and discard stale results. The finder reconciles live changes and clears on disconnect. Search hits can omit reactions. Jumping uses actual history pages to keep the timeline contiguous and preserve the read position. Threads and other rooms missing from the inbox can be previewed without creating local channels.
+Message search sends an explicit query over the authenticated chat socket. Correlate replies by echoed query and discard stale results. The finder reconciles live changes and clears on disconnect. Search hits can omit reactions. Jumping uses actual history pages to keep the timeline contiguous and preserve the read position. Search results can introduce archived threads when their parent channel remains accessible. Other unavailable rooms remain preview-only.
 
 ## Interrupted sessions
 
