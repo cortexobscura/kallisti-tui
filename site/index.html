@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="Try Kallisti chat and voice controls in a browser terminal, then build the keyboard-first Go client for your own server."
+    />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title>kallisti-tui · Kallisti in your terminal</title>
+    <link rel="icon" href="icon.svg" />
+    <link rel="stylesheet" href="xterm.css" />
+    <link rel="stylesheet" href="style.css" />
+    <script defer src="wasm_exec.js"></script>
+    <script defer src="xterm.js"></script>
+    <script defer src="addon-fit.js"></script>
+    <script defer src="demo.js"></script>
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="#"
+        ><img src="icon.svg" width="33" height="33" alt="" />kallisti-tui</a
+      >
+      <nav aria-label="Main">
+        <a href="https://kallisti.chat/">Kallisti ↗</a>
+        <a href="https://github.com/cortexobscura/kallisti-tui">GitHub ↗</a>
+        <a class="primary" href="#install">Get started</a>
+      </nav>
+    </header>
+    <main>
+      <section class="hero">
+        <h1>Kallisti in <span>your terminal.</span></h1>
+        <p>Catch up on chat, share files and join voice from your shell.</p>
+      </section>
+      <section id="demo" aria-label="Interactive terminal">
+        <div class="bar">
+          <strong><i></i> Interactive demo</strong>
+          <div class="modes" aria-label="Demo scenes">
+            <button data-scene="chat" disabled>Chat</button>
+            <button data-scene="explore" disabled>Inbox</button>
+            <button data-scene="search" disabled>Search</button>
+            <button data-scene="voice" disabled>Voice</button>
+            <button data-scene="media" disabled>Media</button>
+          </div>
+          <div class="tools">
+            <button id="reset" disabled>↺ Reset</button>
+            <button
+              id="expand"
+              aria-label="Enter fullscreen"
+              title="Fullscreen"
+              hidden
+            >
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 18 18"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                aria-hidden="true"
+              >
+                <path d="M2 7V2H7 M11 2H16V7 M16 11V16H11 M7 16H2V11" />
+              </svg>
+            </button>
+          </div>
+        </div>
+        <div id="screen">
+          <pre id="fallback">
+#general
+
+mina    Clear skies tonight. Anyone up for a hike?
+kai     North trail? The ridge has a great view.
+sol     I'll bring the telescope and some hot tea.
+
+&gt; ▏</pre
+          >
+          <div id="term"></div>
+        </div>
+        <div class="controls" aria-label="Demo shortcuts">
+          <button disabled data-key="esc">Esc</button
+          ><button disabled data-key="up" aria-label="Up">↑</button>
+          <button disabled data-key="down" aria-label="Down">↓</button
+          ><button disabled data-key="enter">Enter ↵</button>
+          <span id="hint" role="status"
+            ><noscript>Enable JavaScript for the demo.</noscript></span
+          >
+        </div>
+      </section>
+      <p class="privacy">
+        Simulated session · Messages stay in this tab · No microphone access
+      </p>
+      <section class="features" aria-label="Client features">
+        <article>
+          <kbd>Ctrl + K</kbd>
+          <h2>Find your people</h2>
+          <p>
+            Jump between channels, threads and direct messages. Each
+            conversation keeps its own draft.
+          </p>
+          <button data-scene="search" disabled>Find a channel →</button>
+        </article>
+        <article>
+          <kbd>Ctrl + V</kbd>
+          <h2>Join voice muted</h2>
+          <p>
+            Listen while you type. In the native client, choose a microphone and
+            enable voice detection when you’re ready.
+          </p>
+          <button data-scene="voice" disabled>Try voice controls →</button>
+        </article>
+        <article>
+          <kbd>Ctrl + A</kbd>
+          <h2>Share the view</h2>
+          <p>
+            Attach files by fuzzy path. Preview pictures right in your terminal,
+            even over SSH. Play audio and video with mpv on the host.
+          </p>
+          <button data-scene="media" disabled>Open a picture →</button>
+        </article>
+      </section>
+      <section id="install">
+        <h2>Run it in your shell</h2>
+        <p>
+          Use Go 1.27.4 or newer, Git, Make and a password account on a built-in
+          Kallisti server. Replace the example URL with your server address.
+        </p>
+        <div class="code">
+          <button id="copy" hidden>Copy</button>
+          <pre><code>git clone https://github.com/cortexobscura/kallisti-tui.git
+cd kallisti-tui
+make build
+./bin/kallisti-tui chat https://chat.example.org</code></pre>
+        </div>
+        <a href="https://github.com/cortexobscura/kallisti-tui#readme"
+          >Read the setup and keyboard guide ↗</a
+        >
+      </section>
+    </main>
+    <footer>
+      Independent terminal client for
+      <a href="https://kallisti.chat/">Kallisti</a> ·
+      <a href="https://github.com/cortexobscura/kallisti-tui/issues"
+        >Report an issue ↗</a
+      >
+    </footer>
+  </body>
+</html>

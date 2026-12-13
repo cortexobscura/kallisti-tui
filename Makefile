@@ -25,3 +25,14 @@ gosec:
 .PHONY: integration
 integration:
 	sh testdata/builtin/run.sh
+
+.PHONY: site site-test
+
+site:
+	npm --prefix site ci --ignore-scripts --no-audit --no-fund
+	sh site/build.sh
+
+site-test: site
+	GOOS=js GOARCH=wasm go vet ./cmd/demo ./internal/inbox ./internal/session
+	GOOS=js GOARCH=wasm go test -exec="$$(go env GOROOT)/lib/wasm/go_js_wasm_exec" ./internal/inbox -run "^TestDemo"
+	node site/test.cjs
