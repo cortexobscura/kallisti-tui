@@ -6,7 +6,7 @@ A Go terminal client in early development for [Kallisti](https://github.com/kall
 
 Press **Ctrl+V** to join voice. You start muted and can keep typing while you listen. Opening text conversations leaves voice on your other device. General-purpose Mumble client support is out of scope.
 
-The client uses Kallisti’s web protocol. HTTPS handles accounts. The authenticated `/ws` connection carries JSON chat events and binary Mumble frames. User messages appear under your own account. CI tests one pinned server revision, so compatibility with later upstream changes needs separate verification.
+The client uses Kallisti’s web protocol. HTTPS handles accounts. The authenticated `/ws` connection carries JSON chat events and binary Mumble frames. User messages appear under your own account. Pull requests test a pinned server revision. A [nightly compatibility run](https://github.com/cortexobscura/kallisti-tui/actions/workflows/upstream.yml) checks the same fixture against Kallisti’s latest `main`.
 
 ## Try the terminal client
 
@@ -159,6 +159,20 @@ The fifth job runs the session experiment against [Kallisti c52d1c8](https://git
 KALLISTI_SRC=/path/to/kallisti make integration
 ```
 
-The script extracts the pinned server tree into a temporary directory, copies the client package and test helpers into the server module, and runs the tests with the race detector. This lets the fixture use upstream internal packages. The server module requires Go 1.27.5 and may download its toolchain and dependencies. Both checkouts stay untouched. The fixture uses loopback TLS, an in-memory database, synthetic voice packets and a local push callback.
+The script extracts the selected server tree into a temporary directory, copies the client package and test helpers into the server module, and runs the tests with the race detector. This lets the fixture use upstream internal packages. The server module requires Go 1.27.5 and may download its toolchain and dependencies. Both checkouts stay untouched. The fixture uses loopback TLS, an in-memory database, synthetic voice packets and a local push callback.
 
 **Presence matters.** A terminal session can suppress push on other devices. On a server where the root channel permits voice, a sole login can also restore the last voice channel before mute and deafen take effect. See the [session findings](DESIGN.md#session-experiment-results) before using the protocol outside the fixture.
+
+### Nightly upstream compatibility
+
+The [Upstream compatibility workflow](.github/workflows/upstream.yml) runs daily at **06:17 UTC** and supports **Run workflow** in GitHub Actions. Its summary links the exact TUI and Kallisti commits. A failure leaves the PR checks and server pin unchanged.
+
+To test upstream locally, use a trusted checkout. The fixture executes code from the selected server revision. Fetching the branch leaves the working tree alone.
+
+```sh
+export KALLISTI_SRC=/path/to/kallisti
+git -C "$KALLISTI_SRC" fetch https://github.com/kallisti-chat/kallisti.git main
+KALLISTI_REV="$(git -C "$KALLISTI_SRC" rev-parse FETCH_HEAD)" make integration
+```
+
+To reproduce a failure, check out the TUI revision in the summary and substitute the full upstream commit SHA for the value of `KALLISTI_REV`. Fetch that commit if the clone is shallow. Run `make integration` with `KALLISTI_REV` unset for the pinned baseline. Check the first failed step and test output. A missing test or a change to upstream test helpers can break the fixture even when clients still connect.
