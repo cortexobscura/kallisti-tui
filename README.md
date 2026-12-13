@@ -114,6 +114,7 @@ Start with unread direct messages and mentions, followed by other unread convers
 | History | m | Mark through the selected message as read across devices |
 | History | i or r | Resume a draft or reply to the selected message |
 | Composer | Ctrl+A / Ctrl+X | Upload a file / remove the last attachment from this draft |
+| History | b | Block or unblock the selected author locally |
 | History | v | Reveal or hide spoiler text and file details in the selected message |
 | Search preview, attachment viewer or save prompt | Ctrl+Y | Reveal or hide spoilers in the selected result or file |
 | History | o / s | Browse attachments / save directly |
@@ -139,6 +140,12 @@ Use a terminal with bracketed paste for multiline input. The composer shows line
 The sidebar appears at 82 columns. In narrower panes use Esc for the inbox and Ctrl+K to switch. Set `NO_COLOR=1` for plain text.
 
 Spoilers marked with `||` on both sides stay hidden in history, quotes and search. Select the original message and press **v** to read it or edit your own hidden text. Moving away hides it again. For a file marked with the `SPOILER_` prefix, press **Ctrl+Y** in the viewer or save prompt to inspect its details. Only **Enter** opens, plays or saves it. Switching files hides the next spoiler.
+
+### Local blocks
+
+Press **b** in history to hide an author’s messages, files and quoted text. Select a collapsed message and press **b** again to unblock. Search can still return a match with the author and date. Names match without regard to case, so a rename can bypass a block and a reused name inherits it.
+
+The TUI saves blocked names in a private file under its configuration directory per server origin and signed-in account name, including one-shot sessions. Logout leaves preferences in place. Blocks do not sync with the web client, mute voice or change server delivery, push or read marks. Unread dots still reflect activity. Local mentions exclude blocked names. An **@N?** count may include blocked messages until the unread history is loaded.
 
 ### Files and media
 
@@ -200,6 +207,8 @@ Press **Ctrl+F**, type up to 200 characters and press **Enter**. The server retu
 **Ctrl+U** clears the search. **Esc** returns to your previous view. Use **/** in the inbox to find conversations and people by name.
 
 ### Voice
+
+While joined, press **Ctrl+V** then **c** to read the current room’s stored chat on supported servers. The highlighted room does not affect this shortcut. Use **r** to reply or **i** to write. Return to the previous conversation with **Ctrl+K** to resume its draft. Reading never joins voice or turns on your mic. The server keeps the chat. Leaving, moving, disconnecting or receiving a private membership update or access denial clears its local history and any unsent room draft.
 
 Audio runs on the machine running the TUI. **Over SSH, the input and output belong to the remote host.** Check the devices before unmuting. A headset helps prevent echo. Voice requires a cgo build with a C compiler and the Opus runtime (Debian/Ubuntu `libopus0`, macOS Homebrew `opus`, FreeBSD `opus`). Linux uses PulseAudio or ALSA, macOS uses Core Audio and FreeBSD uses PulseAudio or OSS. For a text-only binary, run `CGO_ENABLED=0 make build`.
 

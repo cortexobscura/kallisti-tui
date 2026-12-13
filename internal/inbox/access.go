@@ -25,7 +25,7 @@ func (m *model) readOnly(r *room) bool {
 func (m *model) updateChannels(e session.Event) tea.Cmd {
 	visible := make(map[int64]bool, len(e.Channels))
 	for _, ch := range e.Channels {
-		if old := m.rooms[ch.ID]; old != nil && (old.direct || old.thread != nil) {
+		if old := m.rooms[ch.ID]; old != nil && (old.direct || old.thread != nil || old == m.voice.stored) {
 			return m.interrupt(session.ErrRefresh)
 		}
 		visible[ch.ID] = true
@@ -36,7 +36,7 @@ func (m *model) updateChannels(e session.Event) tea.Cmd {
 	// the snapshot includes active threads only. archived threads discovered
 	// through history and search still inherit their parent's access.
 	for id, r := range m.rooms {
-		if r.direct {
+		if r.direct || r == m.voice.stored {
 			continue
 		}
 		parent := id

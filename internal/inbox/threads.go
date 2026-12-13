@@ -15,7 +15,7 @@ func (m *model) setFollows(ids []int64) {
 // the server keeps the thread even if its starting message is deleted.
 func (m *model) addThread(t session.Thread) *room {
 	parent := m.rooms[t.Channel]
-	if parent == nil || parent.direct || parent.thread != nil || t.ID == 0 || t.Start <= 0 {
+	if parent == nil || parent == m.voice.stored || parent.direct || parent.thread != nil || t.ID == 0 || t.Start <= 0 {
 		return nil
 	}
 	if old := m.rooms[t.ID]; old != nil && (old.thread == nil || old.thread.Channel != t.Channel || old.thread.Start != t.Start) {

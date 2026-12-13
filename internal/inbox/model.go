@@ -63,6 +63,8 @@ const (
 )
 
 type model struct {
+	blocks               map[string]bool
+	saveBlock            func(string, bool) (map[string]bool, error)
 	revealed             int64
 	roles                session.Roles
 	restrictions         []session.Restriction
@@ -93,7 +95,7 @@ type model struct {
 }
 
 func newModel(ctx context.Context, c *session.Chat, server, me string) *model {
-	m := &model{ctx: ctx, chat: c, server: server, me: me, rooms: map[int64]*room{}, members: map[uint32]session.Peer{}, width: 80, height: 24}
+	m := &model{blocks: map[string]bool{}, ctx: ctx, chat: c, server: server, me: me, rooms: map[int64]*room{}, members: map[uint32]session.Peer{}, width: 80, height: 24}
 	m.voice.outputPath = &playback{}
 	m.voice.state = c.Voice()
 	m.mention = regexp.MustCompile(`(?i)(?:^|[\s\p{Z}({\[,:])@` + regexp.QuoteMeta(me) + `(?:$|[^\p{L}\p{N}_@.-]|[@.](?:$|[^\p{L}\p{N}]))`)
@@ -220,14 +222,14 @@ func (r *room) merge(batch []session.Message) {
 }
 
 func (m *model) pinged(r *room, msg session.Message) bool {
-	return !m.owns(msg) && (r.direct || msg.MentionAll == "everyone" || msg.MentionAll == "here" || m.mention.MatchString(msg.Text) || m.answersMe(r, msg))
+	return !m.blocked(msg.Author) && !m.owns(msg) && (r.direct || msg.MentionAll == "everyone" || msg.MentionAll == "here" || m.mention.MatchString(msg.Text) || m.answersMe(r, msg))
 }
 
+func (r *room) completeUnread() bool {
+	return r.loaded && (!r.more || (len(r.messages) > 0 && r.read >= r.messages[0].ID))
+}
 func (m *model) recount(r *room) {
-	if !r.loaded {
-		return
-	}
-	if !r.more || (len(r.messages) > 0 && r.read >= r.messages[0].ID) {
+	if r.completeUnread() {
 		r.mentions = 0
 		for _, msg := range r.messages {
 			if msg.ID > r.read && m.pinged(r, msg) {
@@ -244,6 +246,10 @@ func (m *model) receive(e session.Event) tea.Cmd {
 	}
 	r := m.rooms[e.Channel]
 	switch e.Type {
+	case "voice-chat":
+		return m.openVoiceChat(e)
+	case "private":
+		m.dropVoiceChat()
 	case "recording":
 		m.voice.recording = e.Recording
 	case "channels":
@@ -410,6 +416,9 @@ func (m *model) receive(e session.Event) tea.Cmd {
 			}
 		}
 	case "error":
+		if e.Refusal.AccessDenied && (e.Channel == 0 || r != nil && r == m.voice.stored) || e.Refusal.Request == "voice-chat" {
+			m.dropVoiceChat()
+		}
 		return m.refused(e)
 	case "ready":
 		return m.interrupt(session.ErrRefresh)
@@ -438,6 +447,11 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case slowTick:
 		if r := m.rooms[v.channel]; r != nil && r.retryAt.Equal(v.until) {
 			return m, v.next()
+		}
+	case *voiceChatRequest:
+		if m.voice.lookup == v {
+			m.voice.lookup = nil
+			m.voice.message = "Room chat timed out · c retries"
 		}
 	case *historyTimeout:
 		m.historyExpired(v)
@@ -472,7 +486,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case speakerTick:
 		if v.engine != nil && v.engine == m.voice.engine {
 			if reason := v.engine.DeviceLoss(); reason != "" {
-				m.voice.close()
+				m.closeVoice()
 				m.voice.deviceLoss = reason
 				m.voice.message = "Check devices · Enter to rejoin muted"
 				return m, m.write(func(c *session.Chat, ctx context.Context) error { return c.SetVoice(ctx, true, true) })
@@ -481,7 +495,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case voiceTimeout:
 		if v.request == m.voice.pending {
-			m.voice.close()
+			m.closeVoice()
 			m.voice.message = "Voice timeout · audio off"
 			return m, m.write(func(c *session.Chat, ctx context.Context) error { return c.SetVoice(ctx, true, true) })
 		}

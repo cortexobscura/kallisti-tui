@@ -25,6 +25,9 @@ func Run(ctx context.Context, c *session.Chat, server string, account *session.S
 			_ = m.chat.Close()
 		}
 	}()
+	if err := m.loadBlocks(); err != nil {
+		return fmt.Errorf("load local blocks: %w", err)
+	}
 	_, m.plain = os.LookupEnv("NO_COLOR")
 	_, err := tea.NewProgram(m, tea.WithContext(ctx)).Run()
 	if err != nil {
@@ -78,6 +81,9 @@ func (m *model) sidebar(w, h int) []string {
 		if r := e.room; r != nil {
 			if r.mentions > 0 {
 				badge = fmt.Sprintf(" @%d", r.mentions)
+				if len(m.blocks) > 0 && !r.completeUnread() {
+					badge += "?"
+				}
 			} else if r.latest > r.read {
 				badge = " •"
 			}
@@ -105,13 +111,18 @@ func (m *model) sidebar(w, h int) []string {
 
 func (m *model) messageLines(msg session.Message, w int) []string {
 	label := authorTag(msg) + time.UnixMilli(msg.At).Local().Format("15:04") + "  " + oneLine(msg.Author)
+	if m.blocked(msg.Author) {
+		return []string{fit(label, w), fit(hiddenMessage, w)}
+	}
 	if msg.Edited != 0 {
 		label += " (edited)"
 	}
 
 	lines := []string{fit(label, w)}
 	if q := msg.Reply; q != nil {
-		if q.Author == "" {
+		if m.quoteBlocked(m.rooms[msg.Channel], q) {
+			lines = append(lines, fit("↳ "+hiddenMessage, w))
+		} else if q.Author == "" {
 			lines = append(lines, fit("↳ Deleted message", w))
 		} else {
 			lines = append(lines, fit("↳ "+m.rooms[msg.Channel].quoteLabel(q)+"  "+oneLine(concealedPreview(q.Text)), w))
@@ -269,7 +280,7 @@ func (m *model) screen() string {
 	body := m.contentHeight(h) - 4
 	if m.help {
 		title = "Keyboard"
-		rows = []string{" Ctrl+A / Ctrl+X  Attach / detach last draft file", " v           Reveal / hide selected spoilers", " Ctrl+Y      Reveal / hide selected file", " o / s       Open / save attachment", " t           Open / start thread", " Ctrl+F      Search messages", " +           Toggle reaction", " e / x       Edit / delete own message", " Ctrl+V      Voice / devices", " Ctrl+G      Mute live mic", " ↑↓ or j/k   Move", " Ctrl+K      Find chat / start DM", " Esc         Back / keep draft", " i / r / g   Write / reply / go to quote", " Ctrl+R      Remove reply", " Ctrl+U      Clear draft", " Ctrl+J      New line", " Enter       Open / send", " m           Read through selection", " Home / End  First / latest loaded", " ↑ at top    Load earlier history", " PgUp/Dn     Within long messages", " /quit Enter Quit from any view"}
+		rows = []string{" b           Block / unblock author locally", " Ctrl+A / Ctrl+X  Attach / detach last draft file", " v           Reveal / hide selected spoilers", " Ctrl+Y      Reveal / hide selected file", " o / s       Open / save attachment", " t           Open / start thread", " Ctrl+F      Search messages", " +           Toggle reaction", " e / x       Edit / delete own message", " Ctrl+V      Voice / devices", " Ctrl+G      Mute live mic", " ↑↓ or j/k   Move", " Ctrl+K      Find chat / start DM", " Esc         Back / keep draft", " i / r / g   Write / reply / go to quote", " Ctrl+R      Remove reply", " Ctrl+U      Clear draft", " Ctrl+J      New line", " Enter       Open / send", " m           Read through selection", " Home / End  First / latest loaded", " ↑ at top    Load earlier history", " PgUp/Dn     Within long messages", " /quit Enter Quit from any view"}
 		hint = "Any key to return"
 	} else if m.mode == list || m.mode == search {
 		if m.mode == search {
@@ -316,6 +327,10 @@ func (m *model) screen() string {
 			if r.reply != 0 {
 				for _, msg := range r.messages {
 					if msg.ID == r.reply {
+						if m.blocked(msg.Author) {
+							title += "  ↳ " + hiddenMessage
+							break
+						}
 						title = authorTag(msg) + title + "  ↳ " + oneLine(msg.Author) + ": " + oneLine(concealed(msg.Text))
 						break
 					}
@@ -347,7 +362,11 @@ func (m *model) screen() string {
 		if r.thread != nil && timelineHeight > 1 {
 			context := "Original message deleted"
 			if q := r.thread.Quote; q != nil && q.Author != "" {
-				context = m.rooms[r.thread.Channel].quoteLabel(q) + " · " + oneLine(concealedPreview(q.Text))
+				if m.quoteBlocked(m.rooms[r.thread.Channel], q) {
+					context = hiddenMessage
+				} else {
+					context = m.rooms[r.thread.Channel].quoteLabel(q) + " · " + oneLine(concealedPreview(q.Text))
+				}
 			}
 			rows = append([]string{m.paint(fit(" ↳ "+context, w-side), accent)}, m.timeline(w-side, timelineHeight-1)...)
 			if m.mode == browse && m.action == nil {
@@ -373,7 +392,7 @@ func (m *model) screen() string {
 		}
 		if m.file != nil {
 			status, hint = m.fileFooter(w)
-		} else if m.mode == browse && m.action == nil && len(r.current().Uploads) > 0 {
+		} else if m.mode == browse && m.action == nil && !m.blocked(r.current().Author) && len(r.current().Uploads) > 0 {
 			hint = "o open · s save file · " + hint
 		}
 		if picks := m.pickerLines(w-side, body); len(picks) > 0 {

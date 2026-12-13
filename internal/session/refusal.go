@@ -7,6 +7,7 @@ import (
 
 // refusal retains correlation data without keeping echoed drafts or server text.
 type Refusal struct {
+	AccessDenied              bool `json:"-"`
 	About, Request, RequestID string
 	EditMessage, Until        int64
 	Reason                    string `json:"-"`
@@ -31,6 +32,7 @@ func decodeRefusal(data []byte, nonce string) Event {
 	case wire.About == "slow-mode":
 		e.Refusal.Reason = "Slow mode · wait before sending"
 	case wire.Message == "you may not use this channel's chat":
+		e.Refusal.AccessDenied = true
 		e.Refusal.Reason = "Chat access denied · check posting permissions"
 	case wire.Message == "guests may only read here: log in or make an account to write":
 		e.Refusal.Reason = "Guests can only read · sign in to post"
