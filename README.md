@@ -1,5 +1,13 @@
 # kallisti-tui
 
+[![Build on main](https://img.shields.io/github/check-runs/cortexobscura/kallisti-tui/main?nameFilter=build&label=build)][main-ci]
+[![Race and CGO-disabled tests on main](https://img.shields.io/github/check-runs/cortexobscura/kallisti-tui/main?nameFilter=test&label=tests)][main-ci]
+[![gosec security scan on main](https://img.shields.io/github/check-runs/cortexobscura/kallisti-tui/main?nameFilter=gosec&label=gosec)][main-ci]
+[![Formatting, vet and lint on main](https://img.shields.io/github/check-runs/cortexobscura/kallisti-tui/main?nameFilter=lint&label=lint)][main-ci]
+[![Pinned Kallisti integration tests on main](https://img.shields.io/github/check-runs/cortexobscura/kallisti-tui/main?nameFilter=integration&label=integration)][main-ci]
+
+[main-ci]: https://github.com/cortexobscura/kallisti-tui/actions/workflows/check.yml?query=branch%3Amain
+
 **Text and voice chat for [Kallisti](https://kallisti.chat/), right in your terminal.** Sign in with your own account, catch up on mentions, reply in a thread and keep typing while you listen to a voice room.
 
 [Quick start](#quick-start) · [Profiles](#server-profiles-and-persistent-login) · [Keys](#keyboard-inbox) · [Media](#files-and-media) · [Voice](#voice) · [Reconnect](#interrupted-chats) · [Development](#development)
