@@ -74,6 +74,19 @@ Audio runs on the machine running the TUI. **Over SSH, the input and output belo
 
 If playback cannot open, the client stays in text chat without requesting a transfer. If the microphone fails to open, you can keep listening. Rapid control changes can hit the server’s rate limit. After a five-second confirmation timeout, local audio shuts down. Open the panel to join again. Reconnecting never restarts audio.
 
+#### Checking choppy playback
+
+Open **Ctrl+V** while listening. Playback starts with a 60 ms cushion and can increase it to 140 ms when restarting after uneven arrivals. The panel shows four measurements.
+
+| Reading | Meaning |
+| --- | --- |
+| Jitter | Smoothed variation in packet timing, in milliseconds |
+| Queue | Milliseconds waiting to play, including any startup delay |
+| Underruns | Times a continuing stream resumed after running out of audio |
+| Drops | Packets the mixer rejected, including duplicates and buffer overflow |
+
+Jitter and queue show the highest current values across active speakers. Counters reset when you rejoin. If you hear gaps, note which counters rose, whether you were scrolling or typing, and how the same speaker sounds on desktop. A quiet room can show zero queue without a playback problem.
+
 ### Interrupted chats
 
 When the connection drops or the server requests a refresh, the inbox hides previous content and reconnects using the existing login. The client waits 1, 2, 4, 8 and 16 seconds between attempts. After five failures press **R** to try again or **q** to sign out. A revoked session ends the client. Sign in again to continue.
