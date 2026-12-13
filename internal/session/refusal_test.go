@@ -25,6 +25,19 @@ func TestDecodeRefusal(t *testing.T) {
 	}
 }
 
+func TestUnknownRefusal(t *testing.T) {
+	e, err := decodeEvent([]byte(`{"type":"error","request":"search","message":"Index rebuilding","text":"secret"}`))
+	if err != nil || e.Refusal.Reason != "Index rebuilding" || strings.Contains(fmt.Sprint(e), "secret") {
+		t.Fatal(e, err)
+	}
+	for _, message := range []string{`   `, `first\nsecond`, `foo\u202ebar`, `foo\u2028bar`} {
+		e, err := decodeEvent([]byte(`{"type":"error","message":"` + message + `"}`))
+		if err != nil || e.Refusal.Reason != "" {
+			t.Fatal(e, err)
+		}
+	}
+}
+
 func TestPostingRefusals(t *testing.T) {
 	for message, want := range map[string]string{
 		"you may not use this channel's chat":                           "Chat access denied",
