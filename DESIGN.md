@@ -1,6 +1,6 @@
 # Design notes
 
-Source review against [Kallisti c52d1c8](https://github.com/kallisti-chat/kallisti/tree/c52d1c80e15e38c6c28e8d96c4356aef4c663026). The session experiment below exercises this revision locally. The remaining UI and audio features are proposals.
+Source review against [Kallisti c52d1c8](https://github.com/kallisti-chat/kallisti/tree/c52d1c80e15e38c6c28e8d96c4356aef4c663026). The session experiment below exercises this revision locally. The inbox and voice controls use the same pinned protocol.
 
 ## Product scope
 
@@ -8,11 +8,22 @@ Terminal users should be able to sign in, catch up, reply and join voice without
 
 Target Kallisti servers. Implement the Mumble protocol features Kallisti needs. Standalone Mumble server compatibility is out of scope.
 
-## Voice milestones
+## Voice behavior
 
-1. **Session compatibility.** In the first protocol experiment, connect and reconnect while another device is speaking. Verify from a second account that the speaker stays audible and in the same channel. Repeat with the terminal as the only session and record its actual channel and mute state.
-2. **Text release.** Show which device holds voice when the server exposes that information. Keep channel browsing independent of voice controls. Chat must work over SSH without local audio hardware.
-3. **Audio release.** Add explicit join and leave, speaker indicators, mute, deafen, device selection and per-user volume. Require confirmation before transferring an active voice session. Test two-way audio and ensure capture stops on disconnect or loss of voice ownership. Offer push-to-talk only where key release can be detected reliably.
+The server chooses the initial room. The voice panel distinguishes server presence from local audio. A second session can be text-only. Opening a conversation never moves voice. The terminal asks for confirmation before every join, including a possible handoff. It opens playback first so a missing output cannot displace another session.
+
+The single WebSocket reader applies Mumble roster deltas and separates binary Opus packets from JSON chat. Each join requests self-mute and clears self-deafen. A pending join completes when both the room and flags match. Only a separate unmute followed by server confirmation opens capture. A mute, deafen, leave, moderation restriction, room move, takeover or disconnect stops capture. A stale acknowledgement cannot reopen a closed device. Audio writes check the original room, ownership and mute state. The server has no atomic ownership check for simultaneous moves from different devices.
+
+A voice-enabled root has no guaranteed silent destination. Leave closes devices and requests mute and deafen in place there. With a lobby, leave also requests a move to root. Server rate limits can drop control messages. After five seconds without confirmation, the client closes local audio and requests silence. Reconnecting discards voice state and starts with devices closed.
+
+Native audio uses miniaudio through malgo and loads libopus on demand. Capture sends 20 ms mono frames at 48 kHz. Playback mixes up to 32 independent sender streams with a 120 ms queue limit per stream. Volume adjustments apply to subsequent packets. The activity dot tracks incoming packets, including silence. This version has continuous transmission while unmuted, without echo cancellation or push-to-talk. Terminal key release is unreliable over SSH.
+
+### Voice acceptance
+
+- `go test -race ./internal/audio` exercises a synthetic 440 Hz tone, Opus encoding, decoding, mixing and a virtual device lifecycle. Codec tests skip when libopus is unavailable locally. CI installs it on Linux.
+- `go test -race ./internal/inbox` exercises confirmation, mute, deafen, timeouts, loss of ownership, disconnect and device failure using a test audio backend.
+- `make integration` relays synthetic Opus packets both ways using two accounts on the pinned server. A third session takes voice, and the old session loses transmit permission. The fixture covers both root configurations.
+- For physical acceptance, use two accounts with headsets. Confirm each hears only the other, check mute and deafen independently, transfer one account to another device, then disconnect while transmitting. Verify the old microphone closes and stays closed after reconnect. Physical listening quality and OS device permissions require this separate check.
 
 ## Choose the identity first
 
@@ -58,7 +69,7 @@ The issue #2 fixture runs the real built-in server, account service, WebSocket b
 
 The server chooses channel membership before the client receives ServerSync. Self-mute and self-deafen cannot prevent membership or guarantee invisible admission. A guaranteed text-only first login needs upstream support. Treat voice-enabled roots as an explicit presence decision during onboarding. Offer disconnect to restore offline push eligibility when this is the last session.
 
-This is a bounded protocol experiment. It opens no audio devices and tests packet delivery only. It does not test a phone, a push provider, an external Murmur server or long-running operation. The keyboard inbox now sends keepalives, synchronizes read marks and signs out on quit. See the interrupted session handling below for reconnect behavior.
+The server fixture opens no audio devices and tests packet delivery only. It does not test a phone, a push provider, an external Murmur server or long-running operation. The keyboard inbox now sends keepalives, synchronizes read marks and signs out on quit. See the interrupted session handling below for reconnect behavior.
 
 ## Standalone authentication
 
