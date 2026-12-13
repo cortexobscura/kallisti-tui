@@ -20,6 +20,8 @@ Target Kallisti servers. Implement the Mumble protocol features Kallisti needs. 
 
 ## Voice behavior
 
+Only offer stored room chat after a confirmed join and a ready event advertising `voiceChats`. Resolve the joined Mumble ID through `voice-chat`, including root zero outside lobby mode. Accept a matching response only while the panel is waiting. Use the returned hidden text channel for ordinary history, replies and read marks. It is absent from text channel lists. Discard the mapping and cached room on voice shutdown, loss of visibility, private membership updates or access denial. A lookup never calls voice controls.
+
 The ready recording list and each live recording event supply a complete set of voice room IDs. An empty list clears every marker. The join prompt checks its target on each render. The status bar tracks the local audio room or, when audio is off, the current server presence. A new connection starts with its own snapshot.
 
 The server chooses the initial room. The voice panel distinguishes server presence from local audio. A second session can be text-only. Opening a conversation never moves voice. The terminal asks for confirmation before every join, including a possible handoff. It opens playback first so a missing output cannot displace another session.

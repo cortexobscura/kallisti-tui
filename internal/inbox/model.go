@@ -246,6 +246,10 @@ func (m *model) receive(e session.Event) tea.Cmd {
 	}
 	r := m.rooms[e.Channel]
 	switch e.Type {
+	case "voice-chat":
+		return m.openVoiceChat(e)
+	case "private":
+		m.dropVoiceChat()
 	case "recording":
 		m.voice.recording = e.Recording
 	case "channels":
@@ -412,6 +416,9 @@ func (m *model) receive(e session.Event) tea.Cmd {
 			}
 		}
 	case "error":
+		if e.Refusal.AccessDenied && (e.Channel == 0 || r != nil && r == m.voice.stored) || e.Refusal.Request == "voice-chat" {
+			m.dropVoiceChat()
+		}
 		return m.refused(e)
 	case "ready":
 		return m.interrupt(session.ErrRefresh)
@@ -440,6 +447,11 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case slowTick:
 		if r := m.rooms[v.channel]; r != nil && r.retryAt.Equal(v.until) {
 			return m, v.next()
+		}
+	case *voiceChatRequest:
+		if m.voice.lookup == v {
+			m.voice.lookup = nil
+			m.voice.message = "Room chat timed out · c retries"
 		}
 	case *historyTimeout:
 		m.historyExpired(v)
@@ -474,7 +486,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case speakerTick:
 		if v.engine != nil && v.engine == m.voice.engine {
 			if reason := v.engine.DeviceLoss(); reason != "" {
-				m.voice.close()
+				m.closeVoice()
 				m.voice.deviceLoss = reason
 				m.voice.message = "Check devices · Enter to rejoin muted"
 				return m, m.write(func(c *session.Chat, ctx context.Context) error { return c.SetVoice(ctx, true, true) })
@@ -483,7 +495,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case voiceTimeout:
 		if v.request == m.voice.pending {
-			m.voice.close()
+			m.closeVoice()
 			m.voice.message = "Voice timeout · audio off"
 			return m, m.write(func(c *session.Chat, ctx context.Context) error { return c.SetVoice(ctx, true, true) })
 		}

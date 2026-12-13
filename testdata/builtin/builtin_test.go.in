@@ -386,6 +386,32 @@ func runSession(t *testing.T, lobby bool) {
 	if len(hits.Messages) != 1 || hits.Messages[0].ID != answer.ID || len(hits.Threads) != 1 || hits.Threads[0].ID != thread.ID {
 		t.Fatal("missing thread search context")
 	}
+	roomReader := open(account)
+	defer roomReader.Close()
+	if !roomReader.Initial.VoiceChats {
+		t.Fatal("missing stored voice chats")
+	}
+	check(roomReader.VoiceChat(ctx, general))
+	mapping := event(roomReader, "voice-chat", "")
+	if mapping.Voice != general || mapping.Channel == channel || mapping.Channel <= 0 {
+		t.Fatal("wrong voice mapping")
+	}
+	check(bob.Send(ctx, mapping.Channel, 0, "room link", "room-link"))
+	link := event(bob, "message", "room-link").Message
+	check(roomReader.History(ctx, mapping.Channel))
+	roomHistory := event(roomReader, "history", "")
+	if len(roomHistory.Messages) != 1 || roomHistory.Messages[0].ID != link.ID {
+		t.Fatal("missing voice history")
+	}
+	check(roomReader.Send(ctx, mapping.Channel, link.ID, "thanks", "room-reply"))
+	roomReply := event(roomReader, "message", "room-reply").Message
+	if roomReply.Reply == nil || roomReply.Reply.ID != link.ID || roomReply.Channel != mapping.Channel {
+		t.Fatal("wrong voice reply")
+	}
+	if _, ok := b.srv.UserChannel(roomReader.ID()); ok || !inVoice(voice) {
+		t.Fatal("reading or replying took voice")
+	}
+	check(roomReader.Close())
 	check(account.Logout(ctx))
 	revoked(again)
 	// wait for the server to remove the text session before disconnecting voice.

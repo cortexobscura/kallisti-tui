@@ -82,6 +82,10 @@ func (m *model) voiceKey(key string) tea.Cmd {
 	if key == "esc" || key == "ctrl+v" {
 		if !v.confirming {
 			v.panel = false
+			if v.lookup != nil {
+				v.lookup = nil
+				v.message = ""
+			}
 		}
 		v.confirming = false
 		return nil
@@ -133,6 +137,8 @@ func (m *model) voiceKey(key string) tea.Cmd {
 		return nil
 	}
 	switch key {
+	case "c":
+		return m.requestVoiceChat()
 	case "a", "n", "[", "]":
 		v.adjustCapture(key)
 		return nil
@@ -327,6 +333,9 @@ func (m *model) voicePanel(w, h int) string {
 	hint := "Enter join muted · i/o devices"
 	if v.engine != nil {
 		hint = "m mute/unmute · d deafen · l leave"
+		if m.chat.Initial.VoiceChats && v.joined() {
+			hint = "c room chat · " + hint
+		}
 		if message == "" && !v.state.Lobby {
 			message = "Leave stops audio · presence remains"
 		}

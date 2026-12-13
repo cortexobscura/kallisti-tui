@@ -165,7 +165,7 @@ func (m *model) key(key, text string) tea.Cmd {
 		}
 		m.notice = "Quoted message unavailable"
 	case "t":
-		if r.direct || r.thread != nil {
+		if r.direct || r.thread != nil || r == m.voice.stored {
 			m.notice = "Start threads in a text channel"
 			return nil
 		}

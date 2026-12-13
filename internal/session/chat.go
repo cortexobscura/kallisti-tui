@@ -74,6 +74,8 @@ type Message struct {
 }
 
 type Event struct {
+	VoiceChats                bool
+	Voice                     uint32
 	Recording                 []uint32
 	Roles                     Roles
 	ReadOnly                  []Restriction
@@ -239,6 +241,15 @@ func decodeEvent(data []byte) (Event, error) {
 			return Event{}, errors.New("invalid thread follows")
 		}
 		return Event{Type: header.Type, Follows: update.Threads}, nil
+	case "voice-chat":
+		var mapping struct {
+			Voice   *uint32
+			Channel int64
+		}
+		if json.Unmarshal(data, &mapping) != nil || mapping.Voice == nil || mapping.Channel <= 0 {
+			return Event{}, ErrRefresh
+		}
+		return Event{Type: header.Type, Voice: *mapping.Voice, Channel: mapping.Channel}, nil
 	case "upload-token", "thread", "thread-deleted", "search-results", "ready", "message", "history", "dm", "message-edited", "message-deleted", "messages-deleted":
 		var ev Event
 		if json.Unmarshal(data, &ev) != nil {
@@ -322,6 +333,10 @@ func (c *Chat) Older(ctx context.Context, channel, before int64) error {
 
 func (c *Chat) MarkRead(ctx context.Context, channel, message int64) error {
 	return c.write(ctx, map[string]any{"type": "mark-read", "channel": channel, "message": message})
+}
+
+func (c *Chat) VoiceChat(ctx context.Context, room uint32) error {
+	return c.write(ctx, map[string]any{"type": "voice-chat", "voice": room})
 }
 
 func (c *Chat) Direct(ctx context.Context, user uint32) error {

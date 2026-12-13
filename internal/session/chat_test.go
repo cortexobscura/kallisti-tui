@@ -172,3 +172,15 @@ func TestAccountID(t *testing.T) {
 		t.Fatal("accepted invalid account id")
 	}
 }
+
+func TestDecodeVoiceChat(t *testing.T) {
+	for _, raw := range []string{`{"type":"voice-chat","channel":2}`, `{"type":"voice-chat","voice":0,"channel":-1}`} {
+		if _, err := decodeEvent([]byte(raw)); err != ErrRefresh {
+			t.Fatal(raw, err)
+		}
+	}
+	e, err := decodeEvent([]byte(`{"type":"voice-chat","voice":0,"channel":9}`))
+	if err != nil || e.Type != "voice-chat" || e.Voice != 0 || e.Channel != 9 {
+		t.Fatal(e, err)
+	}
+}

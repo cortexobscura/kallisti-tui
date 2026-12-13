@@ -63,7 +63,7 @@ func (m *model) interrupt(reason error) tea.Cmd {
 		m.reader.stop()
 		m.reader = nil
 	}
-	m.voice.close()
+	m.closeVoice()
 	m.voice = voice{}
 	old := m.chat
 	if m.detach != nil {

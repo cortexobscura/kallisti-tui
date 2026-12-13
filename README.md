@@ -208,6 +208,8 @@ Press **Ctrl+F**, type up to 200 characters and press **Enter**. The server retu
 
 ### Voice
 
+While joined, press **Ctrl+V** then **c** to read the current room’s stored chat on supported servers. The highlighted room does not affect this shortcut. Use **r** to reply or **i** to write. Return to the previous conversation with **Ctrl+K** to resume its draft. Reading never joins voice or turns on your mic. The server keeps the chat. Leaving, moving, disconnecting or receiving a private membership update or access denial clears its local history and any unsent room draft.
+
 Audio runs on the machine running the TUI. **Over SSH, the input and output belong to the remote host.** Check the devices before unmuting. A headset helps prevent echo. Voice requires a cgo build with a C compiler and the Opus runtime (Debian/Ubuntu `libopus0`, macOS Homebrew `opus`, FreeBSD `opus`). Linux uses PulseAudio or ALSA, macOS uses Core Audio and FreeBSD uses PulseAudio or OSS. For a text-only binary, run `CGO_ENABLED=0 make build`.
 
 **REC** marks rooms the server reports as being recorded. Check the **RECORDING** warning before confirming a join. If recording starts later, **REC** appears beside your microphone status, including outside the voice panel. This indicator cannot detect someone recording locally.

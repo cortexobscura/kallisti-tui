@@ -23,6 +23,8 @@ type sound interface {
 }
 
 type voice struct {
+	lookup            *voiceChatRequest
+	stored            *room
 	recording         []uint32
 	capture           audio.CaptureOptions
 	state             session.VoiceState
@@ -111,7 +113,7 @@ func (m *model) requestVoice(req *voiceRequest) tea.Cmd {
 
 func (m *model) leaveVoice(reason string) tea.Cmd {
 	v := &m.voice
-	v.close()
+	m.closeVoice()
 	v.message = reason
 	if !v.state.Lobby && v.self().Muted && v.self().Deaf {
 		return nil
@@ -123,6 +125,11 @@ func (m *model) leaveVoice(reason string) tea.Cmd {
 func (m *model) syncVoice(state session.VoiceState, denied bool) tea.Cmd {
 	v := &m.voice
 	v.state = state
+	if !v.joined() {
+		m.dropVoiceChat()
+	} else if v.stored != nil {
+		v.stored.name = "Voice · " + state.Rooms[v.room]
+	}
 	defer v.route()
 	for id := range v.volumes {
 		if _, ok := state.Users[id]; !ok {
@@ -132,7 +139,7 @@ func (m *model) syncVoice(state session.VoiceState, denied bool) tea.Cmd {
 	self, present := state.Users[state.Self]
 	req := v.pending
 	if denied && req != nil {
-		v.close()
+		m.closeVoice()
 		v.message = "Voice request refused · audio off"
 		return nil
 	}
@@ -149,7 +156,7 @@ func (m *model) syncVoice(state session.VoiceState, denied bool) tea.Cmd {
 		return nil
 	}
 	if !present || self.Room != v.room || self.Room == session.TextOnly {
-		v.close()
+		m.closeVoice()
 		v.message = "Voice moved · audio off"
 		return m.write(func(c *session.Chat, ctx context.Context) error { return c.SetVoice(ctx, true, true) })
 	}
