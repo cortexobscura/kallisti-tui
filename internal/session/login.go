@@ -79,7 +79,7 @@ func requestSession(ctx context.Context, transport http.RoundTripper, origin, pa
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Kallisti-Session", "token")
-	client := http.Client{Transport: transport, Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := sessionClient(transport)
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, errors.New("authentication request failed, outcome unknown")
@@ -104,7 +104,7 @@ func requestSession(ctx context.Context, transport http.RoundTripper, origin, pa
 	if err != nil || len(data) > 65536 || json.Unmarshal(data, &result) != nil || result.Name == "" || result.Token == "" {
 		return nil, errors.New("invalid login response")
 	}
-	return &Session{Name: result.Name, token: result.Token, origin: base, client: &client}, nil
+	return &Session{Name: result.Name, token: result.Token, origin: base, client: client}, nil
 }
 
 // logout revokes this login on the server, including its open sockets.
@@ -125,4 +125,8 @@ func (s *Session) Logout(ctx context.Context) error {
 	}
 	s.token = ""
 	return nil
+}
+
+func sessionClient(transport http.RoundTripper) *http.Client {
+	return &http.Client{Transport: transport, Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }

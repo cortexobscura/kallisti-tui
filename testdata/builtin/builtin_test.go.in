@@ -300,7 +300,15 @@ func runSession(t *testing.T, lobby bool) {
 		return err == nil && u != nil && u.LastChannel == general
 	})
 	solo := login("alice")
-	only := open(solo)
+	var saved string
+	check(solo.Remember(func(value string) error { saved = value; return nil }))
+	resumed, err := session.RestoreTLS(srv.Client().Transport, srv.URL, saved)
+	check(err)
+	check(resumed.Verify(ctx))
+	if resumed.Name != "alice" {
+		t.Fatal("incorrect resumed account")
+	}
+	only := open(resumed)
 	defer only.Close()
 	want := general
 	if lobby {
@@ -326,7 +334,12 @@ func runSession(t *testing.T, lobby bool) {
 	exerciseVoice(t, ctx, only, other, bob, general, lobby)
 	check(other.Close())
 	wait(func() bool { return !b.srv.MayRead(other.ID(), 0) })
-	check(solo.Logout(ctx))
+	check(resumed.Logout(ctx))
+	expired, err := session.RestoreTLS(srv.Client().Transport, srv.URL, saved)
+	check(err)
+	if !errors.Is(expired.Verify(ctx), session.ErrRevoked) {
+		t.Fatal("login survived logout")
+	}
 	revoked(only)
 	wait(offline)
 	check(bob.Send(ctx, channel, 0, "@alice offline", "offline"))
