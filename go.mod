@@ -6,6 +6,8 @@ require (
 	charm.land/bubbletea/v2 v2.3.0
 	github.com/charmbracelet/x/ansi v0.12.0
 	github.com/coder/websocket v1.8.15
+	github.com/ebitengine/purego v0.11.3
+	github.com/gen2brain/malgo v0.11.28
 	github.com/rivo/uniseg v0.4.7
 	golang.org/x/term v0.48.0
 	google.golang.org/protobuf v1.36.12
