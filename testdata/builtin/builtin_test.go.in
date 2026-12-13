@@ -1,0 +1,243 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"kallisti.chat/server/internal/auth"
+	"kallisti.chat/server/internal/bridge"
+	"kallisti.chat/server/internal/certs"
+	"kallisti.chat/server/internal/config"
+	"kallisti.chat/server/internal/mumbled"
+	"kallisti.chat/server/internal/password"
+	"kallisti.chat/server/internal/push"
+	"kallisti.chat/server/internal/sidecar"
+	"kallisti.chat/server/internal/store"
+	session "kallisti.chat/server/probe"
+)
+
+func TestTUISession(t *testing.T) {
+	t.Run("lobby", func(t *testing.T) { runSession(t, true) })
+	t.Run("voice-root", func(t *testing.T) { runSession(t, false) })
+}
+
+func runSession(t *testing.T, lobby bool) {
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	db, err := store.Open(":memory:")
+	check(err)
+	defer db.Close()
+	check(db.SeedChannels([]string{"test"}))
+	hub, err := sidecar.NewHub(db, time.Now)
+	check(err)
+	notes := make(chan string, 10)
+	hub.Push = func(name string, _ push.Note) { notes <- name }
+	if !lobby {
+		mdb, err := mumbled.OpenDB(db.DB())
+		check(err)
+		check(mdb.InitLobby())
+		rooms, err := mdb.Channels()
+		check(err)
+		for _, room := range rooms {
+			if room.ID == 0 {
+				room.ACLs = nil
+				check(mdb.SaveChannel(&room))
+			}
+		}
+	}
+	b, err := startBuiltin(&config.Builtin{Listen: "127.0.0.1:0", ServerName: "Test", MaxUsers: 10, CertDir: t.TempDir()}, db, hub, "", nil)
+	check(err)
+	defer b.close()
+	accounts := &auth.Service{Store: db, Now: time.Now}
+	bridgeServer := bridge.New(bridge.Options{Sidecar: hub, MaxConnections: 10, MaxPerIP: 10, Dial: b.dial,
+		IsAccountName: accountExists(db), TokenEnded: accounts.TokenEnded,
+		Account: func(r *http.Request) (bridge.Account, bool) {
+			acc, ok := accounts.AccountFor(r)
+			if !ok {
+				return bridge.Account{}, false
+			}
+			cert, err := certs.Load(acc.CertPEM, acc.KeyPEM)
+			return bridge.Account{Name: acc.Name, Cert: &cert, ID: acc.ID, Session: accounts.SessionKey(r)}, err == nil
+		}})
+	defer bridgeServer.Close()
+	accounts.Revoke = bridgeServer.Revoke
+	mux := http.NewServeMux()
+	mux.Handle("/ws", bridgeServer)
+	mux.Handle("/api/", accounts)
+	srv := httptest.NewTLSServer(mux)
+	defer srv.Close()
+	const pw = "disposable test account"
+	hash, err := password.Hash(pw)
+	check(err)
+	for _, name := range []string{"alice", "bob"} {
+		cert, key, err := certs.Generate(name)
+		check(err)
+		acc, err := db.CreateAccount(store.Account{Name: name, PasswordHash: hash, CertPEM: cert, KeyPEM: key}, time.Now(), "")
+		check(err)
+		if name == "alice" {
+			check(db.CreateSession("push-device", acc.ID, time.Now().Add(time.Hour)))
+			check(db.SetPushSubscription("push-device", store.PushSubscription{Endpoint: "https://example.invalid/device", P256dh: "p", Auth: "a"}, time.Now()))
+		}
+	}
+	login := func(name string) *session.Session {
+		t.Helper()
+		s, err := session.LoginTLS(ctx, srv.Client().Transport, srv.URL, name, pw)
+		check(err)
+		return s
+	}
+	open := func(s *session.Session) *session.Chat {
+		t.Helper()
+		c, err := s.Open(ctx)
+		check(err)
+		return c
+	}
+	wait := func(f func() bool) {
+		t.Helper()
+		for !f() {
+			select {
+			case <-ctx.Done():
+				t.Fatal("state transition timed out")
+			case <-time.After(10 * time.Millisecond):
+			}
+		}
+	}
+	event := func(c *session.Chat, kind, nonce string) session.Event {
+		t.Helper()
+		for {
+			e, err := c.Next(ctx)
+			check(err)
+			if e.Type == kind && e.Nonce == nonce {
+				return e
+			}
+		}
+	}
+	revoked := func(c *session.Chat) {
+		t.Helper()
+		for {
+			_, err := c.Next(ctx)
+			if errors.Is(err, session.ErrRevoked) {
+				return
+			}
+			check(err)
+		}
+	}
+	voice := open(login("alice"))
+	defer voice.Close()
+	bob := open(login("bob"))
+	defer bob.Close()
+	var channel int64
+	for _, ch := range bob.Channels {
+		if ch.Name == "test" {
+			channel = ch.ID
+		}
+	}
+	if channel == 0 {
+		t.Fatal("missing test channel")
+	}
+	rooms, err := b.db.Channels()
+	check(err)
+	var general uint32
+	for _, room := range rooms {
+		if room.Name == "General" {
+			general = room.ID
+		}
+	}
+	if general == 0 {
+		t.Fatal("missing voice channel")
+	}
+	voice.Join(ctx, t, general)
+	bob.Join(ctx, t, general)
+	inVoice := func(c *session.Chat) bool { ch, ok := b.srv.UserChannel(c.ID()); return ok && ch == general }
+	wait(func() bool { return inVoice(voice) && inVoice(bob) })
+	voice.Speak(ctx, t, 1)
+	bob.Hear(ctx, t, voice.ID(), 1)
+	check(bob.Send(ctx, channel, 0, "@alice hello", "hello"))
+	original := event(bob, "message", "hello").Message
+	account := login("alice")
+	text := open(account)
+	defer text.Close()
+	if _, ok := b.srv.UserChannel(text.ID()); ok {
+		t.Fatal("second session took voice")
+	}
+	check(text.History(ctx, channel))
+	history := event(text, "history", "")
+	if len(history.Messages) != 1 || history.Messages[0].ID != original.ID || original.ID == 0 {
+		t.Fatal("history mismatch")
+	}
+	check(text.Send(ctx, channel, original.ID, "hi bob", "reply"))
+	reply := event(text, "message", "reply").Message
+	seen := event(bob, "message", "").Message
+	if reply.ID == 0 || seen.ID != reply.ID || seen.Author != "alice" || !seen.Verified || seen.Bot || seen.Reply == nil || seen.Reply.ID != original.ID {
+		t.Fatal("human reply mismatch")
+	}
+	voice.Speak(ctx, t, 2)
+	bob.Hear(ctx, t, voice.ID(), 2)
+	check(text.Close())
+	again := open(account)
+	defer again.Close()
+	if _, ok := b.srv.UserChannel(again.ID()); ok || !inVoice(voice) {
+		t.Fatal("reconnect took voice")
+	}
+	voice.Speak(ctx, t, 3)
+	bob.Hear(ctx, t, voice.ID(), 3)
+	check(again.History(ctx, channel))
+	got := event(again, "history", "").Messages
+	if len(got) != 2 || got[1].ID != reply.ID {
+		t.Fatal("reconnected history mismatch")
+	}
+	check(account.Logout(ctx))
+	revoked(again)
+	voice.Speak(ctx, t, 4)
+	bob.Hear(ctx, t, voice.ID(), 4)
+	check(voice.Close())
+	offline := func() bool {
+		for _, u := range b.srv.Online() {
+			if u.Name == "alice" {
+				return false
+			}
+		}
+		return true
+	}
+	wait(offline)
+	wait(func() bool {
+		u, err := b.db.UserByName("alice")
+		return err == nil && u != nil && u.LastChannel == general
+	})
+	solo := login("alice")
+	only := open(solo)
+	defer only.Close()
+	want := general
+	if lobby {
+		want = 0
+	}
+	if ch, ok := b.srv.UserChannel(only.ID()); !ok || ch != want {
+		t.Fatalf("admitted to channel %d, expected %d", ch, want)
+	}
+	check(bob.Send(ctx, channel, 0, "@alice online", "online"))
+	event(bob, "message", "online")
+	check(bob.History(ctx, channel))
+	event(bob, "history", "")
+	if len(notes) != 0 {
+		t.Fatal("unexpected push while online")
+	}
+	check(solo.Logout(ctx))
+	revoked(only)
+	wait(offline)
+	check(bob.Send(ctx, channel, 0, "@alice offline", "offline"))
+	event(bob, "message", "offline")
+	check(bob.History(ctx, channel))
+	event(bob, "history", "")
+	if len(notes) != 1 || <-notes != "alice" {
+		t.Fatal("unexpected push count")
+	}
+}

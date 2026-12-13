@@ -1,0 +1,69 @@
+package session
+
+import (
+	"bytes"
+	"context"
+	"net/http"
+	"testing"
+
+	"github.com/coder/websocket"
+	"google.golang.org/protobuf/proto"
+	"kallisti.chat/server/internal/mumble"
+	"kallisti.chat/server/internal/mumble/pb"
+)
+
+// fixture-only access to the test trust root and synthetic voice peers.
+func LoginTLS(ctx context.Context, tr http.RoundTripper, origin, name, password string) (*Session, error) {
+	return login(ctx, tr, origin, name, password)
+}
+
+func (c *Chat) ID() uint32 { return c.id }
+
+func (c *Chat) Join(ctx context.Context, t *testing.T, ch uint32) {
+	state := &pb.UserState{Session: &c.id, ChannelId: &ch, SelfMute: proto.Bool(false), SelfDeaf: proto.Bool(false)}
+	if err := c.ws.Write(ctx, websocket.MessageBinary, mumble.MessageFrame(mumble.TypeUserState, state)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (c *Chat) Speak(ctx context.Context, t *testing.T, n byte) {
+	// protobuf audio with a single synthetic opus silence packet.
+	packet := []byte{0, 8, 0, 32, n, 42, 3, 0xf8, 0xff, 0xfe}
+	if err := c.ws.Write(ctx, websocket.MessageBinary, mumble.EncodeFrame(mumble.TypeUDPTunnel, packet)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (c *Chat) Hear(ctx context.Context, t *testing.T, sender uint32, sequence byte) {
+	t.Helper()
+	c.waitFrame(ctx, t, func(kind uint16, body []byte) bool {
+		if kind != mumble.TypeUDPTunnel {
+			return false
+		}
+		expected := number([]byte{0}, 2, 0)
+		expected = number(expected, 3, uint64(sender))
+		expected = number(expected, 4, uint64(sequence))
+		return bytes.Equal(body, append(expected, 42, 3, 0xf8, 0xff, 0xfe))
+	})
+}
+
+func (c *Chat) waitFrame(ctx context.Context, t *testing.T, match func(uint16, []byte) bool) {
+	t.Helper()
+	found := false
+	for !found {
+		kind, data, err := c.ws.Read(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if kind != websocket.MessageBinary {
+			continue
+		}
+		err = c.decoder.feed(data, func(kind uint16, body []byte) error {
+			found = found || match(kind, body)
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}

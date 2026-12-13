@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [build, test, lint, gosec]
+        target: [build, test, lint, gosec, integration]
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -35,4 +35,14 @@ jobs:
       - name: Install gosec
         if: matrix.target == 'gosec'
         run: go install github.com/securego/gosec/v2/cmd/gosec@v2.30.0
+      - name: Check out the built-in server fixture
+        if: matrix.target == 'integration'
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          repository: kallisti-chat/kallisti
+          ref: c52d1c80e15e38c6c28e8d96c4356aef4c663026
+          path: upstream
+          persist-credentials: false
       - run: make ${{ matrix.target }}
+        env:
+          KALLISTI_SRC: upstream
