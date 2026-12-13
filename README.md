@@ -1,6 +1,6 @@
 # kallisti-tui
 
-A proposed Go terminal client for [Kallisti](https://github.com/kallisti-chat/kallisti). This repository contains the design. There is no executable yet.
+A Go terminal client in early development for [Kallisti](https://github.com/kallisti-chat/kallisti). The first Go package handles password login. There is no interactive executable yet.
 
 **Open a terminal, find who needs an answer, reply as yourself, and get back to work.** The goal is for people who live in a shell to use the TUI as their primary Kallisti client for everyday text and voice conversations.
 
@@ -37,4 +37,12 @@ One built-in Kallisti server, one registered account, channel and DM history, me
 
 ## Development
 
-Run `make check` with Git and Make to check document whitespace and local links. Go build, lint, vet and test targets will arrive with the first Go package.
+Use Go 1.27.4, Git and Make. Install the same tools as CI and put the Go binary directory on your PATH.
+
+```sh
+go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+go install github.com/securego/gosec/v2/cmd/gosec@v2.30.0
+make check
+```
+
+GitHub Actions runs four independent jobs on pushes and pull requests. Run them locally with `make build`, `make test` (race detector), `make lint` (formatting, vet and golangci-lint) and `make gosec`. Race tests require a supported platform and a C compiler. Tests use disposable local TLS servers and need no Kallisti credentials.
