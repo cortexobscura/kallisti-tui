@@ -10,11 +10,12 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/cortexobscura/kallisti-tui/internal/inbox"
 	"github.com/cortexobscura/kallisti-tui/internal/session"
 	"golang.org/x/term"
 )
 
-const usage = "usage: kallisti-tui login|recover https://chat.example.org"
+const usage = "usage: kallisti-tui chat|login|recover https://chat.example.org"
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -62,7 +63,7 @@ func run(ctx context.Context, args []string, out io.Writer, input ask) (err erro
 		_, err = fmt.Fprintln(out, usage)
 		return err
 	}
-	if len(args) != 2 || (args[0] != "login" && args[0] != "recover") {
+	if len(args) != 2 || (args[0] != "chat" && args[0] != "login" && args[0] != "recover") {
 		return errors.New(usage)
 	}
 	origin, err := session.Origin(args[1])
@@ -122,6 +123,9 @@ func run(ctx context.Context, args []string, out io.Writer, input ask) (err erro
 		return err
 	}
 	defer func() { _ = chat.Close() }()
+	if args[0] == "chat" {
+		return inbox.Run(ctx, chat, origin, s.Name)
+	}
 	_, _ = fmt.Fprintf(out, "Signed in as %s. Available channels: %d\n", strconv.QuoteToASCII(s.Name), len(chat.Channels))
 	for _, ch := range chat.Channels {
 		_, _ = fmt.Fprintln(out, strconv.QuoteToASCII(ch.Name))

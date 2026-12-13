@@ -1,0 +1,259 @@
+package inbox
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"strings"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/cortexobscura/kallisti-tui/internal/session"
+)
+
+func Run(ctx context.Context, c *session.Chat, server, me string) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	m := newModel(ctx, c, server, me)
+	_, m.plain = os.LookupEnv("NO_COLOR")
+	_, err := tea.NewProgram(m, tea.WithContext(ctx)).Run()
+	if err != nil {
+		return err
+	}
+	return m.failed
+}
+
+func oneLine(s string) string { return strings.ReplaceAll(clean(s), "\n", " ") }
+func fit(s string, width int) string {
+	if width < 1 {
+		return ""
+	}
+	s = ansi.Truncate(s, width, "…")
+	return s + strings.Repeat(" ", max(0, width-ansi.StringWidth(s)))
+}
+
+func (m *model) paint(s, style string) string {
+	if m.plain {
+		return s
+	}
+	return "\x1b[" + style + "m" + s + "\x1b[0m"
+}
+
+const (
+	accent    = "1;36"
+	muted     = "90"
+	highlight = "1;7"
+)
+
+func (m *model) sidebar(w, h int) []string {
+	items := m.entries()
+	pos := min(m.index, len(items)-1)
+	if m.mode == browse || m.mode == compose {
+		for i, e := range items {
+			if e.room == m.active {
+				pos = i
+			}
+		}
+	}
+	lines := make([]string, h)
+	start := max(0, min(pos-h/2, len(items)-h))
+	for i := range lines {
+		idx := i + start
+		if idx >= len(items) {
+			lines[i] = fit("", w)
+			continue
+		}
+		e := items[idx]
+		badge := ""
+		if r := e.room; r != nil {
+			if r.mentions > 0 {
+				badge = fmt.Sprintf(" @%d", r.mentions)
+			} else if r.latest > r.read {
+				badge = " •"
+			}
+			if r.draft != "" {
+				badge += " ~"
+			}
+		} else {
+			badge = " new DM"
+		}
+		prefix := "  "
+		if pos == idx {
+			prefix = "› "
+		}
+		line := fit(prefix+oneLine(e.label()), w-ansi.StringWidth(badge)) + badge
+		if pos == idx {
+			line = m.paint(line, highlight)
+		}
+		lines[i] = line
+	}
+	if len(items) == 0 && h > 0 {
+		lines[0] = fit("  No matches", w)
+	}
+	return lines
+}
+
+func messageLines(msg session.Message, w int) []string {
+	label := time.UnixMilli(msg.At).Local().Format("15:04") + "  " + oneLine(msg.Author)
+	if msg.Bot {
+		label += " [bot]"
+	}
+	lines := []string{fit(label, w)}
+	if q := msg.Reply; q != nil {
+		lines = append(lines, fit("↳ "+oneLine(q.Author)+"  "+oneLine(q.Text), w))
+	}
+	text := clean(msg.Text)
+	if text == "" {
+		text = "[non-text message]"
+	}
+	return append(lines, strings.Split(ansi.Hardwrap(text, w, true), "\n")...)
+}
+
+func (m *model) timeline(w, h int) []string {
+	r := m.active
+	if len(r.messages) == 0 {
+		status := "No messages yet · i to write"
+		if r.loading {
+			status = "Loading history…"
+		}
+		return []string{fit("  "+status, w)}
+	}
+	var lines []string
+	start, end := 0, 0
+	// at least two rows per message. skip messages far outside the viewport.
+	for i := max(0, r.selected-h); i < min(len(r.messages), r.selected+h); i++ {
+		msg := r.messages[i]
+		if msg.ID > r.read && (i == 0 || r.messages[i-1].ID <= r.read) {
+			lines = append(lines, m.paint(fit("  ── Unread ", w), accent))
+		}
+		if i == r.selected {
+			start = len(lines)
+		}
+		for j, s := range messageLines(msg, w-3) {
+			prefix := "   "
+			if i == r.selected {
+				prefix = " │ "
+				if j == 0 {
+					prefix = " › "
+				}
+			}
+			row := prefix + fit(s, w-3)
+			if j == 0 {
+				if i == r.selected {
+					row = m.paint(row, highlight)
+				} else {
+					row = m.paint(row, accent)
+				}
+			}
+			lines = append(lines, row)
+		}
+		if i == r.selected {
+			end = len(lines)
+		}
+	}
+	top := max(0, min(start-h/3, len(lines)-h))
+	if end-top > h {
+		top = max(start, end-h)
+		if end-start > h {
+			top = start + min(r.offset, end-start-h)
+		}
+	}
+	return lines[top:min(len(lines), top+h)]
+}
+
+func (m *model) View() tea.View {
+	view := tea.NewView(m.render())
+	view.AltScreen = true
+	return view
+}
+
+func (m *model) render() string {
+	w, h := m.width, m.height
+	if w < 16 || h < 7 {
+		return fit("Resize terminal", w)
+	}
+	title := "Inbox"
+	hint := "↑↓ choose   Enter open   Ctrl+K find / DM   ? help   q quit"
+	status := m.notice
+	var rows []string
+	body := h - 4
+	if m.help {
+		title = "Keyboard"
+		rows = []string{" ↑↓ or j/k   Move", " Ctrl+K      Find chat / start DM", " Esc         Back / keep draft", " i / r       Write / reply", " Ctrl+R      Remove reply", " Ctrl+U      Clear draft", " Ctrl+J      New line", " Enter       Open / send", " m           Read through selection", " Home / End  First / latest loaded", " ↑ at top    Load earlier history", " PgUp/Dn     Within long messages", " q           Sign out"}
+		hint = "Any key to return"
+	} else if m.mode == list || m.mode == search {
+		if m.mode == search {
+			title = "Find  " + m.query + "▏"
+			hint = "↑↓ choose   Enter open   Esc cancel"
+		}
+		rows = m.sidebar(w, body)
+		if status == "" {
+			status = " @ mentions   • unread   ~ draft"
+		}
+	} else {
+		r := m.active
+		title = oneLine(r.name)
+		if n := len(r.messages) - r.selected - 1; n > 0 {
+			title += fmt.Sprintf("  ↓%d", n)
+		}
+		hint = "i write  r reply  m read  Esc inbox  ? keys"
+		if m.mode != compose && status == "" && r.more {
+			status = "↑ at top for earlier history"
+		}
+		if m.mode != compose && r.draft != "" && status == "" {
+			status = "Draft saved · i to resume"
+		}
+		if r.pending != "" {
+			status = "Sending · awaiting confirmation"
+		}
+		if m.mode == compose {
+			title = "To " + oneLine(r.name)
+			if r.reply != 0 {
+				for _, msg := range r.messages {
+					if msg.ID == r.reply {
+						title += "  ↳ " + oneLine(msg.Author) + ": " + oneLine(msg.Text)
+						break
+					}
+				}
+			}
+			hint = "Enter send   Esc keep   Ctrl+J newline   Ctrl+R unreply"
+			before := strings.ReplaceAll(r.draft[:r.cursor], "\n", "↵ ")
+			after := strings.ReplaceAll(r.draft[r.cursor:], "\n", "↵ ")
+			before = ansi.TruncateLeft(before, max(0, ansi.StringWidth(before)-w+6), "…")
+			if status != "" {
+				hint = status
+			}
+			status = "> " + before + "▏" + after
+		}
+		side := 0
+		if w >= 82 {
+			side = 24
+		}
+		rows = m.timeline(w-side, body)
+		if side > 0 {
+			nav := m.sidebar(side-2, body)
+			for i := range body {
+				if i >= len(rows) {
+					rows = append(rows, "")
+				}
+				rows[i] = nav[i] + m.paint(" │", muted) + rows[i]
+			}
+		}
+	}
+	header := " " + title
+	identity := oneLine(m.me) + " · " + oneLine(strings.TrimPrefix(m.server, "https://")) + " "
+	if ansi.StringWidth(header)+ansi.StringWidth(identity)+2 <= w {
+		header = fit(header, w-ansi.StringWidth(identity)) + identity
+	}
+	lines := []string{m.paint(fit(header, w), accent), m.paint(strings.Repeat("─", w), muted)}
+	for i := range body {
+		line := ""
+		if i < len(rows) {
+			line = rows[i]
+		}
+		lines = append(lines, fit(line, w))
+	}
+	lines = append(lines, fit(status, w), m.paint(fit(hint, w), accent))
+	return strings.Join(lines, "\n")
+}
