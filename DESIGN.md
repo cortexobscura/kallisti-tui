@@ -115,6 +115,8 @@ The server fixture opens no audio devices and tests packet delivery only. It doe
 
 The terminal uses `POST /api/login` and requests a native session token. Password entry and recovery use hidden terminal prompts. The client validates the HTTPS origin before prompting, refuses redirects and discards server error bodies. For one-shot commands it attempts logout with a separate timeout even when opening chat fails. A killed process or failed logout may leave a server session alive.
 
+Only `/api/login` can report a Mumble-only registration. HTTP 200 with a name, `mumble: true` and no token ends the attempt before profile storage or connection setup. Show fixed web account guidance. A conflicting token or missing name is a malformed response. HTTP 401 remains a credential refusal.
+
 [Upstream challenges](https://github.com/kallisti-chat/kallisti/blob/c52d1c80e15e38c6c28e8d96c4356aef4c663026/server/internal/auth/challenge.go) apply to new accounts and guests. The integration fixture enables the hard signup challenge and exercises existing accounts. A rate limit ends the attempt without automatic retries.
 
 A recovery link must match the selected origin and `/recover#` followed by a 32-character URL-safe token. Only the token and new password enter the JSON body sent to `/api/recover`. The fixture checks that an open socket is revoked, the link cannot be reused, the old password fails and the replacement password opens a fresh chat session. No recovery request is retried automatically.

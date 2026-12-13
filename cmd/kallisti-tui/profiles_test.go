@@ -157,3 +157,41 @@ func TestSavedProfiles(t *testing.T) {
 		t.Fatal("failed save recorded")
 	}
 }
+
+func TestMumbleOnlyLoginStopsBeforeSession(t *testing.T) {
+	home := t.TempDir()
+	for _, env := range []string{"XDG_CONFIG_HOME", "HOME", "AppData"} {
+		t.Setenv(env, home)
+	}
+	keyring.MockInit()
+	var requests atomic.Int32
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		if r.URL.Path != "/api/login" {
+			t.Error("unexpected connection after login")
+		}
+		_, _ = fmt.Fprint(w, `{"name":"private-name","mumble":true}`)
+	}))
+	defer srv.Close()
+	old := http.DefaultTransport
+	http.DefaultTransport = srv.Client().Transport
+	defer func() { http.DefaultTransport = old }()
+	var out bytes.Buffer
+	if err := run(t.Context(), []string{"profile", "add", "work", srv.URL}, &out, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"login", "work"}, {"chat", srv.URL}} {
+		err := run(t.Context(), args, &out, func(string, bool) (string, error) { return "private-input", nil })
+		if err == nil || !strings.Contains(err.Error(), "Kallisti web account") || !strings.Contains(err.Error(), "password") || strings.Contains(out.String()+err.Error(), "private") {
+			t.Fatal("missing or unsafe account guidance")
+		}
+	}
+	store, err := profiles.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if store.Entries()["work"].Key != "" || requests.Load() != 2 {
+		t.Fatal("stored a session or tried to connect after login")
+	}
+}

@@ -93,3 +93,29 @@ func TestRecoveryRefusal(t *testing.T) {
 		}
 	}
 }
+
+func TestMumbleLoginClassification(t *testing.T) {
+	const mumble = `{"name":"private","mumble":true}`
+	for _, tc := range []struct {
+		path       string
+		status     int
+		body, want string
+	}{
+		{"/api/login", 200, mumble, "Mumble registration"},
+		{"/api/login", 401, mumble, "sign-in refused"},
+		{"/api/recover", 200, mumble, "invalid login response"},
+		{"/api/login", 200, `{"mumble":true}`, "invalid login response"},
+		{"/api/login", 200, `{"name":"private","mumble":"true"}`, "invalid login response"},
+		{"/api/login", 200, `{"name":"private","mumble":true,"token":"private"}`, "invalid login response"},
+	} {
+		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(tc.status)
+			_, _ = fmt.Fprint(w, tc.body)
+		}))
+		s, err := requestSession(t.Context(), srv.Client().Transport, srv.URL, tc.path, nil)
+		srv.Close()
+		if s != nil || err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "private") {
+			t.Errorf("expected secret-safe %q and no session", tc.want)
+		}
+	}
+}

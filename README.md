@@ -35,6 +35,8 @@ make build
 
 Check the displayed server before entering your account name and password. The password prompt hides your input. This command opens the inbox for one session and attempts to sign out on exit.
 
+If the server recognizes only a Mumble registration, sign in with the account name and password you use on the Kallisti website. If you need a web account, create one there or ask the server administrator. The client saves nothing and opens no voice connection for a Mumble-only login.
+
 | If you want to… | What you need |
 | --- | --- |
 | Use chat without compiling voice support | Run `CGO_ENABLED=0 make build` instead of `make build`. File transfers and previews still work. |
