@@ -3,8 +3,10 @@ package profiles
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"os"
@@ -36,6 +38,18 @@ type Store struct {
 
 // hold the metadata lock only during profile operations, never while chatting.
 func Open() (*Store, error) {
+	s, err := lockedStore()
+	if err != nil {
+		return nil, err
+	}
+	if err = s.load(); err != nil {
+		s.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+func lockedStore() (*Store, error) {
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		return nil, err
@@ -52,10 +66,6 @@ func Open() (*Store, error) {
 	if ok, err := s.lock.TryLock(); err != nil || !ok {
 		s.Close()
 		return nil, errors.New("profile store locked or unavailable")
-	}
-	if err = s.load(); err != nil {
-		s.Close()
-		return nil, err
 	}
 	return s, nil
 }
@@ -88,9 +98,13 @@ func (s *Store) load() error {
 }
 
 func (s *Store) save() error {
-	b, err := json.MarshalIndent(s.entries, "", "  ")
+	return s.write(filename, s.entries)
+}
+
+func (s *Store) write(filename string, value any) error {
+	b, err := json.MarshalIndent(value, "", "  ")
 	if err != nil || len(b) >= 1<<20 {
-		return errors.New("cannot encode profiles")
+		return errors.New("cannot encode preferences")
 	}
 	tmp := ".profiles-" + rand.Text()
 	f, err := s.root.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0600)
@@ -104,7 +118,7 @@ func (s *Store) save() error {
 	}
 	closeErr := f.Close()
 	if err != nil || closeErr != nil {
-		return errors.New("cannot write profiles")
+		return errors.New("cannot write preferences")
 	}
 	return s.root.Rename(tmp, filename)
 }
@@ -188,4 +202,34 @@ func (s *Store) Logout(ctx context.Context, name string, localOnly bool) error {
 	p.Key = ""
 	s.entries[name] = p
 	return s.save()
+}
+
+// blocks reads or updates one name under the same short lock as profile edits.
+func Blocks(origin, account, name string, hide bool) (map[string]bool, error) {
+	s, err := lockedStore()
+	if err != nil {
+		return nil, err
+	}
+	defer s.Close()
+	path := fmt.Sprintf("blocks-%x.json", sha256.Sum256([]byte(origin+"\x00"+account)))
+	list := map[string]bool{}
+	f, err := s.root.Open(path)
+	if err == nil {
+		defer func() { _ = f.Close() }()
+		data, err := io.ReadAll(io.LimitReader(f, 1<<20))
+		if err != nil || len(data) >= 1<<20 || json.Unmarshal(data, &list) != nil || list == nil {
+			return nil, errors.New("invalid local block list")
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	if name != "" {
+		if hide {
+			list[name] = true
+		} else {
+			delete(list, name)
+		}
+		return list, s.write(path, list)
+	}
+	return list, nil
 }

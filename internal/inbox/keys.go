@@ -124,7 +124,17 @@ func (m *model) key(key, text string) tea.Cmd {
 	}
 	r := m.active
 	m.notice = ""
+	if m.blocked(r.current().Author) {
+		switch key {
+		case "o", "s", "v", "g", "t", "e", "x", "+", "r":
+			m.notice = "Blocked locally · b to unblock"
+			return nil
+		}
+	}
 	switch key {
+	case "b":
+		m.toggleBlock(r.current())
+		r.offset = 0
 	case "?":
 		m.help = true
 	case "q":

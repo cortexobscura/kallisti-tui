@@ -258,3 +258,5 @@ func (d *Demo) Scene() string {
 		return "chat"
 	}
 }
+
+func (m *model) loadBlocks() error { return nil }

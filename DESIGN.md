@@ -151,6 +151,10 @@ History pages merge by message ID and preserve the selected message. Drafts stay
 
 The view removes terminal and bidirectional controls, wraps by display width and uses grapheme boundaries for cursor movement. Bracketed paste is a single input event. The composer displays newlines inline so pasted content cannot act as navigation or send commands.
 
+### Local blocks
+
+Match lower-case names because unloaded quotes lack account IDs. Keep original messages for paging, read marks and reversible filtering. Check blocks before spoiler disclosure, file actions, search previews and quote rendering. Recount only with complete unread coverage and flag partial totals. Keep the list across socket replacement. Hash the origin and account name into the filename and lock each read-modify-write alongside profile updates. A failed save leaves the previous filter active.
+
 ### Message actions and search
 
 Mask multiline spoiler spans before wrapping or truncating text. Conceal the remaining suffix of an open span in a clipped quote. Keep quotes masked even when the containing message is revealed. A live edit revokes the reveal. File selectors track disclosure separately for one attachment. Treat the server’s `SPOILER_` prefix or a spoiler flag as hidden. Hiding a preview cancels playback and replaces the viewer so late results cannot restore it.

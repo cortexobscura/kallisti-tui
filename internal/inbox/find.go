@@ -249,7 +249,11 @@ func (m *model) findView(w, h int) string {
 			if r := m.rooms[hit.Channel]; r != nil {
 				label = oneLine(r.name)
 			}
-			label = authorTag(hit) + label + " · " + time.UnixMilli(hit.At).Local().Format("02 Jan 06") + " · " + oneLine(hit.Author) + "  " + oneLine(concealedPreview(hit.Text))
+			snippet := oneLine(concealedPreview(hit.Text))
+			if m.blocked(hit.Author) {
+				snippet = hiddenMessage
+			}
+			label = authorTag(hit) + label + " · " + time.UnixMilli(hit.At).Local().Format("02 Jan 06") + " · " + oneLine(hit.Author) + "  " + snippet
 			line := "  " + label
 			if i == f.index {
 				line = m.paint(fit("› "+label, w), highlight)

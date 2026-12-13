@@ -63,6 +63,8 @@ const (
 )
 
 type model struct {
+	blocks               map[string]bool
+	saveBlock            func(string, bool) (map[string]bool, error)
 	revealed             int64
 	roles                session.Roles
 	restrictions         []session.Restriction
@@ -93,7 +95,7 @@ type model struct {
 }
 
 func newModel(ctx context.Context, c *session.Chat, server, me string) *model {
-	m := &model{ctx: ctx, chat: c, server: server, me: me, rooms: map[int64]*room{}, members: map[uint32]session.Peer{}, width: 80, height: 24}
+	m := &model{blocks: map[string]bool{}, ctx: ctx, chat: c, server: server, me: me, rooms: map[int64]*room{}, members: map[uint32]session.Peer{}, width: 80, height: 24}
 	m.voice.outputPath = &playback{}
 	m.voice.state = c.Voice()
 	m.mention = regexp.MustCompile(`(?i)(?:^|[\s\p{Z}({\[,:])@` + regexp.QuoteMeta(me) + `(?:$|[^\p{L}\p{N}_@.-]|[@.](?:$|[^\p{L}\p{N}]))`)
@@ -220,14 +222,14 @@ func (r *room) merge(batch []session.Message) {
 }
 
 func (m *model) pinged(r *room, msg session.Message) bool {
-	return !m.owns(msg) && (r.direct || msg.MentionAll == "everyone" || msg.MentionAll == "here" || m.mention.MatchString(msg.Text) || m.answersMe(r, msg))
+	return !m.blocked(msg.Author) && !m.owns(msg) && (r.direct || msg.MentionAll == "everyone" || msg.MentionAll == "here" || m.mention.MatchString(msg.Text) || m.answersMe(r, msg))
 }
 
+func (r *room) completeUnread() bool {
+	return r.loaded && (!r.more || (len(r.messages) > 0 && r.read >= r.messages[0].ID))
+}
 func (m *model) recount(r *room) {
-	if !r.loaded {
-		return
-	}
-	if !r.more || (len(r.messages) > 0 && r.read >= r.messages[0].ID) {
+	if r.completeUnread() {
 		r.mentions = 0
 		for _, msg := range r.messages {
 			if msg.ID > r.read && m.pinged(r, msg) {
