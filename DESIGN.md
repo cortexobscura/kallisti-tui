@@ -115,6 +115,8 @@ The server fixture opens no audio devices and tests packet delivery only. It doe
 
 The terminal uses `POST /api/login` and requests a native session token. Password entry and recovery use hidden terminal prompts. The client validates the HTTPS origin before prompting, refuses redirects and discards server error bodies. For one-shot commands it attempts logout with a separate timeout even when opening chat fails. A killed process or failed logout may leave a server session alive.
 
+Only `/api/login` can report a Mumble-only registration. HTTP 200 with a name, `mumble: true` and no token ends the attempt before profile storage or connection setup. Show fixed web account guidance. A conflicting token or missing name is a malformed response. HTTP 401 remains a credential refusal.
+
 [Upstream challenges](https://github.com/kallisti-chat/kallisti/blob/c52d1c80e15e38c6c28e8d96c4356aef4c663026/server/internal/auth/challenge.go) apply to new accounts and guests. The integration fixture enables the hard signup challenge and exercises existing accounts. A rate limit ends the attempt without automatic retries.
 
 A recovery link must match the selected origin and `/recover#` followed by a 32-character URL-safe token. Only the token and new password enter the JSON body sent to `/api/recover`. The fixture checks that an open socket is revoked, the link cannot be reused, the old password fails and the replacement password opens a fresh chat session. No recovery request is retried automatically.
@@ -150,6 +152,8 @@ History pages merge by message ID and preserve the selected message. Drafts stay
 The view removes terminal and bidirectional controls, wraps by display width and uses grapheme boundaries for cursor movement. Bracketed paste is a single input event. The composer displays newlines inline so pasted content cannot act as navigation or send commands.
 
 ### Message actions and search
+
+Mask multiline spoiler spans before wrapping or truncating text. Conceal the remaining suffix of an open span in a clipped quote. Keep quotes masked even when the containing message is revealed. A live edit revokes the reveal. File selectors track disclosure separately for one attachment. Treat the server’s `SPOILER_` prefix or a spoiler flag as hidden. Hiding a preview cancels playback and replaces the viewer so late results cannot restore it.
 
 Actions capture a message ID and channel. For edit and delete, the TUI compares the verified author ID with the registered account ID from Mumble user state. Zero is a valid account ID. Only legacy messages without an author ID use verified name matching. The UI limits these actions to the user’s own human messages. The server enforces permissions. Edits use a separate text buffer and never supply an attachment removal list. A concurrent text change invalidates an open edit or deletion prompt.
 

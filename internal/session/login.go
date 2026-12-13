@@ -99,9 +99,18 @@ func requestSession(ctx context.Context, transport http.RoundTripper, origin, pa
 	default:
 		return nil, fmt.Errorf("authentication failed (HTTP %d)", resp.StatusCode)
 	}
-	var result struct{ Name, Token string }
+	var result struct {
+		Name, Token string
+		Mumble      bool
+	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 65537))
-	if err != nil || len(data) > 65536 || json.Unmarshal(data, &result) != nil || result.Name == "" || result.Token == "" {
+	if err != nil || len(data) > 65536 || json.Unmarshal(data, &result) != nil || strings.TrimSpace(result.Name) == "" {
+		return nil, errors.New("invalid login response")
+	}
+	if path == "/api/login" && result.Mumble && result.Token == "" {
+		return nil, errors.New("this login matched only a Mumble registration. Sign in with a Kallisti web account that has a password")
+	}
+	if result.Mumble || strings.TrimSpace(result.Token) == "" {
 		return nil, errors.New("invalid login response")
 	}
 	return &Session{Name: result.Name, token: result.Token, origin: base, client: client}, nil

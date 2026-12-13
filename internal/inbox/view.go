@@ -114,10 +114,17 @@ func (m *model) messageLines(msg session.Message, w int) []string {
 		if q.Author == "" {
 			lines = append(lines, fit("↳ Deleted message", w))
 		} else {
-			lines = append(lines, fit("↳ "+m.rooms[msg.Channel].quoteLabel(q)+"  "+oneLine(q.Text), w))
+			lines = append(lines, fit("↳ "+m.rooms[msg.Channel].quoteLabel(q)+"  "+oneLine(concealedPreview(q.Text)), w))
 		}
 	}
-	text := clean(msg.Text)
+	shown := m.revealed != 0 && m.revealed == msg.ID
+	text := msg.Text
+	if !shown && m.find.open {
+		text = concealedPreview(text)
+	} else if !shown {
+		text = concealed(text)
+	}
+	text = clean(text)
 	if text == "" && len(msg.Uploads) == 0 {
 		text = "[non-text message]"
 	}
@@ -125,13 +132,17 @@ func (m *model) messageLines(msg session.Message, w int) []string {
 		lines = append(lines, strings.Split(ansi.Hardwrap(text, w, true), "\n")...)
 	}
 	for _, file := range msg.Uploads {
+		if !shown && spoilerFile(file) {
+			lines = append(lines, fit("▸ [spoiler file]", w))
+			continue
+		}
 		lines = append(lines, strings.Split(ansi.Hardwrap("▸ "+fileLabel(file), w, true), "\n")...)
 		if file.Description != "" {
 			lines = append(lines, fit("  "+oneLine(file.Description), w))
 		}
 	}
 	if t := msg.Thread; t != nil {
-		lines = append(lines, fit(fmt.Sprintf("↳ %s · %d replies · t open", oneLine(t.Name), t.Replies), w))
+		lines = append(lines, fit(fmt.Sprintf("↳ %s · %d replies · t open", oneLine(concealed(t.Name)), t.Replies), w))
 	}
 	if len(msg.Reactions) > 0 {
 		var counts []string
@@ -258,7 +269,7 @@ func (m *model) screen() string {
 	body := m.contentHeight(h) - 4
 	if m.help {
 		title = "Keyboard"
-		rows = []string{" Ctrl+A / Ctrl+X  Attach / detach last draft file", " o / s       Open / save attachment", " t           Open / start thread", " Ctrl+F      Search messages", " +           Toggle reaction", " e / x       Edit / delete own message", " Ctrl+V      Voice / devices", " Ctrl+G      Mute live mic", " ↑↓ or j/k   Move", " Ctrl+K      Find chat / start DM", " Esc         Back / keep draft", " i / r / g   Write / reply / go to quote", " Ctrl+R      Remove reply", " Ctrl+U      Clear draft", " Ctrl+J      New line", " Enter       Open / send", " m           Read through selection", " Home / End  First / latest loaded", " ↑ at top    Load earlier history", " PgUp/Dn     Within long messages", " /quit Enter Quit from any view"}
+		rows = []string{" Ctrl+A / Ctrl+X  Attach / detach last draft file", " v           Reveal / hide selected spoilers", " Ctrl+Y      Reveal / hide selected file", " o / s       Open / save attachment", " t           Open / start thread", " Ctrl+F      Search messages", " +           Toggle reaction", " e / x       Edit / delete own message", " Ctrl+V      Voice / devices", " Ctrl+G      Mute live mic", " ↑↓ or j/k   Move", " Ctrl+K      Find chat / start DM", " Esc         Back / keep draft", " i / r / g   Write / reply / go to quote", " Ctrl+R      Remove reply", " Ctrl+U      Clear draft", " Ctrl+J      New line", " Enter       Open / send", " m           Read through selection", " Home / End  First / latest loaded", " ↑ at top    Load earlier history", " PgUp/Dn     Within long messages", " /quit Enter Quit from any view"}
 		hint = "Any key to return"
 	} else if m.mode == list || m.mode == search {
 		if m.mode == search {
@@ -278,7 +289,7 @@ func (m *model) screen() string {
 		if status == "" {
 			status = r.sendFeedback(time.Now())
 		}
-		hint = "i write  r reply  t thread  + react  e edit  x delete  m read  Ctrl+F find  ? keys"
+		hint = "v spoilers  i write  r reply  t thread  + react  e edit  x delete  m read  Ctrl+F find  ? keys"
 		if m.mode != compose && status == "" && r.more {
 			status = "↑ at top for earlier history"
 		}
@@ -305,7 +316,7 @@ func (m *model) screen() string {
 			if r.reply != 0 {
 				for _, msg := range r.messages {
 					if msg.ID == r.reply {
-						title = authorTag(msg) + title + "  ↳ " + oneLine(msg.Author) + ": " + oneLine(msg.Text)
+						title = authorTag(msg) + title + "  ↳ " + oneLine(msg.Author) + ": " + oneLine(concealed(msg.Text))
 						break
 					}
 				}
@@ -336,7 +347,7 @@ func (m *model) screen() string {
 		if r.thread != nil && timelineHeight > 1 {
 			context := "Original message deleted"
 			if q := r.thread.Quote; q != nil && q.Author != "" {
-				context = m.rooms[r.thread.Channel].quoteLabel(q) + " · " + oneLine(q.Text)
+				context = m.rooms[r.thread.Channel].quoteLabel(q) + " · " + oneLine(concealedPreview(q.Text))
 			}
 			rows = append([]string{m.paint(fit(" ↳ "+context, w-side), accent)}, m.timeline(w-side, timelineHeight-1)...)
 			if m.mode == browse && m.action == nil {

@@ -32,6 +32,11 @@ func (m *model) startFind() {
 func (m *model) findKey(key, text string) tea.Cmd {
 	f := &m.find
 	switch key {
+	case "ctrl+y":
+		if len(f.results) > 0 {
+			m.toggleSpoilers(f.results[f.index].ID)
+			f.offset = 0
+		}
 	case "esc", "ctrl+f":
 		m.find = messageFinder{}
 	case "enter":
@@ -244,7 +249,7 @@ func (m *model) findView(w, h int) string {
 			if r := m.rooms[hit.Channel]; r != nil {
 				label = oneLine(r.name)
 			}
-			label = authorTag(hit) + label + " · " + time.UnixMilli(hit.At).Local().Format("02 Jan 06") + " · " + oneLine(hit.Author) + "  " + oneLine(hit.Text)
+			label = authorTag(hit) + label + " · " + time.UnixMilli(hit.At).Local().Format("02 Jan 06") + " · " + oneLine(hit.Author) + "  " + oneLine(concealedPreview(hit.Text))
 			line := "  " + label
 			if i == f.index {
 				line = m.paint(fit("› "+label, w), highlight)
@@ -259,7 +264,7 @@ func (m *model) findView(w, h int) string {
 		if status == "" {
 			status = fmt.Sprintf("%d/%d matches · PgUp/PgDn preview", f.index+1, len(f.results))
 		}
-		hint = "↑↓ select · Enter open · Ctrl+U clear · Esc back"
+		hint = "↑↓ select · Enter open · Ctrl+Y spoilers · Ctrl+U clear · Esc back"
 	} else if status == "" {
 		status = "Search across accessible chats and DMs"
 	}
