@@ -58,14 +58,14 @@ type wireField struct {
 	data    []byte
 }
 
-func parseFields(data []byte) ([11]wireField, error) {
-	var fields [11]wireField
+func parseFields(data []byte) ([17]wireField, error) {
+	var fields [17]wireField
 	for len(data) > 0 {
 		field, kind, n := protowire.ConsumeField(data)
 		if n < 0 {
 			return fields, errFrame
 		}
-		if field < 11 {
+		if field < 17 {
 			_, _, offset := protowire.ConsumeTag(data)
 			switch kind {
 			case protowire.VarintType:

@@ -87,3 +87,16 @@ func TestVoiceIsolation(t *testing.T) {
 		t.Fatal("transmission continued across room move")
 	}
 }
+
+func TestVoiceTerminator(t *testing.T) {
+	for _, data := range []string{"", "opus"} {
+		body := number([]byte{0}, 3, 7)
+		if data != "" {
+			body = fieldString(body, 5, data)
+		}
+		got := decodeAudio(number(body, 16, 1))
+		if got == nil || !got.End || got.Sender != 7 || string(got.Opus) != data {
+			t.Fatalf("lost terminator: %+v", got)
+		}
+	}
+}
