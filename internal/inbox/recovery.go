@@ -27,17 +27,6 @@ type connected struct {
 	detach func() bool
 }
 
-func (m *model) read() tea.Cmd {
-	c, ctx := m.chat, m.ctx
-	return func() tea.Msg {
-		e, err := c.Next(ctx)
-		if err != nil {
-			return failure{c, err}
-		}
-		return incoming{c, e}
-	}
-}
-
 func (m *model) write(f func(*session.Chat, context.Context) error) tea.Cmd {
 	c, parent := m.chat, m.ctx
 	return func() tea.Msg {
@@ -69,6 +58,10 @@ type draft struct {
 }
 
 func (m *model) interrupt(reason error) tea.Cmd {
+	if m.reader != nil {
+		m.reader.stop()
+		m.reader = nil
+	}
 	m.voice.close()
 	m.voice = voice{}
 	old := m.chat

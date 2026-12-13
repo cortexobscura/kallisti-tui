@@ -6,13 +6,16 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/cortexobscura/kallisti-tui/internal/audio"
 	"github.com/cortexobscura/kallisti-tui/internal/session"
 )
 
 type sound interface {
 	Capture() (<-chan []byte, error)
 	StopCapture()
-	Play(uint32, []byte, int)
+	Play(uint32, uint64, []byte, int)
+	End(uint32)
+	Stats() audio.Stats
 	Silence()
 	Close()
 }
@@ -32,14 +35,13 @@ type voice struct {
 	mic               *microphone
 	deaf              bool
 	volumes           map[uint32]int
-	speakers          map[uint32]time.Time
+	outputPath        *playback
 }
 
 type microphone struct{ stop context.CancelFunc }
 type micStopped struct{ mic *microphone }
 type voiceRequest struct{ muted, deaf, join, leave bool }
 type voiceTimeout struct{ request *voiceRequest }
-type speakerTick struct{}
 
 func (v *voice) self() session.VoiceUser { return v.state.Users[v.state.Self] }
 
@@ -54,12 +56,14 @@ func (v *voice) mute() {
 func (v *voice) close() {
 	v.mute()
 	if v.engine != nil {
+		v.deaf = true
+		v.route()
 		v.engine.Close()
 	}
 	v.engine = nil
 	v.pending = nil
 	v.deaf = false
-	v.speakers = nil
+
 	v.confirming = false
 }
 
@@ -71,7 +75,7 @@ func (m *model) joinVoice(engine sound, room uint32) tea.Cmd {
 	v.engine = engine
 	v.room = room
 	v.message = ""
-	return m.requestVoice(&voiceRequest{join: true, muted: true})
+	return tea.Batch(m.requestVoice(&voiceRequest{join: true, muted: true}), speakerTimer(engine))
 }
 
 func (m *model) requestVoice(req *voiceRequest) tea.Cmd {
@@ -81,8 +85,8 @@ func (m *model) requestVoice(req *voiceRequest) tea.Cmd {
 	}
 	if req.deaf && v.engine != nil {
 		v.deaf = true
+		v.route()
 		v.engine.Silence()
-		v.speakers = nil
 	}
 	v.cancelUnmute = false
 	v.pending = req
@@ -113,6 +117,7 @@ func (m *model) leaveVoice(reason string) tea.Cmd {
 func (m *model) syncVoice(state session.VoiceState, denied bool) tea.Cmd {
 	v := &m.voice
 	v.state = state
+	defer v.route()
 	for id := range v.volumes {
 		if _, ok := state.Users[id]; !ok {
 			delete(v.volumes, id)
@@ -150,8 +155,8 @@ func (m *model) syncVoice(state session.VoiceState, denied bool) tea.Cmd {
 		}
 	}
 	if self.Deaf || self.ServerDeaf {
+		v.route()
 		v.engine.Silence()
-		v.speakers = nil
 	}
 	if req == nil || self.Muted != req.muted || self.Deaf != req.deaf {
 		return nil
@@ -213,40 +218,4 @@ func (v *voice) volume(user uint32) int {
 		return gain
 	}
 	return 100
-}
-
-func (v *voice) play(p *session.AudioPacket) tea.Cmd {
-	self := v.self()
-	if v.engine == nil || v.deaf || self.Deaf || self.ServerDeaf || self.Room != v.room || (v.pending != nil && v.pending.join) {
-		return nil
-	}
-	if _, ok := v.state.Users[p.Sender]; !ok || p.Sender == v.state.Self {
-		return nil
-	}
-	if v.speakers == nil {
-		v.speakers = make(map[uint32]time.Time)
-	}
-	start := len(v.speakers) == 0
-	v.speakers[p.Sender] = time.Now()
-	v.engine.Play(p.Sender, p.Opus, v.volume(p.Sender))
-	if start {
-		return speakerTimer()
-	}
-	return nil
-}
-
-func speakerTimer() tea.Cmd {
-	return tea.Tick(250*time.Millisecond, func(time.Time) tea.Msg { return speakerTick{} })
-}
-
-func (v *voice) expire() tea.Cmd {
-	for id, last := range v.speakers {
-		if time.Since(last) > 400*time.Millisecond {
-			delete(v.speakers, id)
-		}
-	}
-	if len(v.speakers) > 0 {
-		return speakerTimer()
-	}
-	return nil
 }
