@@ -16,7 +16,13 @@ The single WebSocket reader applies Mumble roster deltas and separates binary Op
 
 A voice-enabled root has no guaranteed silent destination. Leave closes devices and requests mute and deafen in place there. With a lobby, leave also requests a move to root. Server rate limits can drop control messages. After five seconds without confirmation, the client closes local audio and requests silence. Reconnecting discards voice state and starts with devices closed.
 
-Native audio uses miniaudio through malgo and loads libopus on demand. Capture sends 20 ms mono frames at 48 kHz. Playback mixes up to 32 independent sender streams. Each has a fixed ring buffer holding up to 300 ms including startup delay. Volume adjustments apply to subsequent packets. The activity dot tracks incoming packets, including silence. This version has continuous transmission while unmuted, without echo cancellation or push-to-talk. Terminal key release is unreliable over SSH.
+Native audio uses miniaudio through malgo and loads libopus on demand. Capture sends 20 ms mono frames at 48 kHz. Playback mixes up to 32 independent sender streams. Each has a fixed ring buffer holding up to 300 ms including startup delay. Volume adjustments apply to subsequent packets. The activity dot tracks incoming packets, including silence. Echo cancellation and push-to-talk remain outside this version. Terminal key release is unreliable over SSH.
+
+### Outgoing speech
+
+The default level gate follows the [upstream activity detector](https://github.com/kallisti-chat/kallisti/blob/c52d1c80e15e38c6c28e8d96c4356aef4c663026/apps/web/src/lib/voice/vad.ts). Compare 20 ms frame energy against a −45 dBFS threshold, adjustable from −70 to −20 dBFS. Hold for 300 ms after the last active frame. Keep up to two preceding frames in memory and encode them on onset. Mark the final Opus packet with Mumble field 16. Sequence numbers advance by two 10 ms units per frame, including buffered frames delivered together.
+
+Optional RNNoise processes two 480-sample blocks before detection and encoding. With suppression enabled, detection requires both sufficient filtered energy and a speech probability of at least 0.5 in either block. Continuous mode bypasses detection while retaining the selected filter. If a requested filter cannot initialize, capture fails and the client returns to muted playback. Each unmute creates a new encoder, filter and gate. No buffered onset survives mute.
 
 ### Incoming audio timing
 
@@ -28,7 +34,7 @@ One reader feeds the mixer directly and queues up to 32 non-audio events while t
 
 ### Voice acceptance
 
-- `go test -race ./internal/audio` exercises a synthetic 440 Hz tone, Opus encoding, decoding, mixing and a virtual device lifecycle. A virtual clock delivers one second of tone in bursts with a missing packet and checks every 10 ms of decoded output. Codec tests skip when libopus is unavailable locally. CI installs it on Linux.
+- `go test -race ./internal/audio` exercises a synthetic 440 Hz tone, Opus encoding, decoding, mixing and a virtual device lifecycle. A virtual clock delivers one second of tone in bursts with a missing packet and checks every 10 ms of decoded output. Capture tests cover onset, hold, thresholds, speech probability and bounded queues. A synthetic noise attenuation test runs when RNNoise is available. Codec tests skip when libopus is unavailable locally. CI installs it on Linux.
 - `go test -race ./internal/inbox` exercises confirmation, mute, deafen, timeouts, loss of ownership, disconnect and device failure using a test audio backend. A stalled terminal test routes 100 packets while a chat event waits for display.
 - `make integration` relays synthetic Opus packets both ways using two accounts on the pinned server. A third session takes voice, and the old session loses transmit permission. The fixture covers both root configurations.
 - For physical acceptance, use two accounts with headsets. Confirm each hears only the other, check mute and deafen independently, transfer one account to another device, then disconnect while transmitting. Verify the old microphone closes and stays closed after reconnect. Physical listening quality and OS device permissions require this separate check.
@@ -98,6 +104,8 @@ On resume, `GET /api/me` checks the token and supplies the current account name 
 The integration fixture restores a serialized session into a fresh client, verifies the account, opens chat and confirms rejection after logout. CLI tests isolate profile storage and use a mock keyring. They cover credential isolation, failed writes, expiry, retrying logout and local forget.
 
 ## Keyboard inbox
+
+The global `/quit` command recognizes individual keystrokes and requires Enter. It shares the inbox search prefix. In the composer only an empty draft starts a command. Bracketed paste stays literal. Quitting closes voice immediately and follows the same session cleanup policy as Ctrl+C.
 
 Explicitly opening a room focuses its composer. The draft accepts input while history loads, but sending needs a fresh page and a visible reply target. A pending send locks the draft until acknowledgement. Automatic recovery returns to browsing so the user can inspect history before deciding whether to retry.
 

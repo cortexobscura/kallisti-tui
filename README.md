@@ -79,7 +79,10 @@ Start with unread direct messages and mentions, followed by other unread convers
 | Inbox or history | ? / q | Help / quit |
 | Chat | Ctrl+V | Open the voice panel without losing the draft |
 | Anywhere | Ctrl+G | Mute a live microphone or cancel a pending unmute |
+| Chat views | /quit then Enter | Quit the client. Esc cancels the command |
 | Anywhere | Ctrl+C | Quit (saved logins remain active) |
+
+Type **`/quit`** and press **Enter** to exit from the inbox, history, composer, search, help, voice panel or reconnect screen. Start at an empty prompt. If you already have a draft, use **Ctrl+K** first to avoid appending to it. Quitting discards in-memory drafts and stops audio. Saved logins remain active. Ordinary `/` searches still work. Type `//quit` in an empty composer to write the literal message `/quit`. Bracketed paste never runs a command.
 
 Opening a channel or DM focuses the composer. You can type while history loads. If history is still loading, press Enter again once it arrives to send. After sending, wait for confirmation before typing the next message. Esc switches to history and a second Esc returns to the inbox. Reconnected conversations open in history mode for review.
 
@@ -93,11 +96,25 @@ Audio runs on the machine running the TUI. **Over SSH, the input and output belo
 
 1. Press **Ctrl+V**. Before joining, cycle through inputs with **i** and outputs with **o**, or leave both at the system default.
 2. Select a room with **j/k** or the arrows and press **Enter**. Read the prompt and press **y** to join muted or **n** to cancel. Taking voice here can disconnect voice on another device.
-3. Press **m** to unmute. **MIC LIVE** means the microphone transmits continuously, even with the panel closed. Press **Ctrl+G** to mute immediately. **d** deafens and mutes. Press **d** again to listen with the mic still muted.
+3. Press **m** to unmute. **MIC LIVE** means the microphone is capturing, even with the panel closed. **listening** means voice detection is waiting and **sending** means the microphone is producing outgoing audio. Press **Ctrl+G** to mute immediately. **d** deafens and mutes. Press **d** again to listen with the mic still muted.
 4. A dot marks incoming audio. Select a person and use **+** or **-** to adjust local volume from 0 to 200%. **Esc** returns to chat while voice continues.
 5. Press **l** in the panel to stop audio. Leave before switching rooms or devices. On servers with a lobby, leaving moves you there. When root permits voice, you remain visible in the room with mute and deafen requested. Quit to disconnect.
 
 If playback cannot open, the client stays in text chat without requesting a transfer. If the microphone fails to open, you can keep listening. Rapid control changes can hit the server’s rate limit. After a five-second confirmation timeout, local audio shuts down. Open the panel to join again. Reconnecting never restarts audio.
+
+#### Voice detection and noise suppression
+
+**Voice detection is on by default.** The microphone opens only after you unmute. While unmuted, sound above −45 dBFS can trigger transmission. The client includes up to 40 ms of preceding audio to preserve word beginnings and keeps sending for 300 ms through quiet pauses. This can pick up background sounds. Use **Ctrl+G** for privacy.
+
+Open **Ctrl+V** and change these settings before joining or while muted. Settings last for the current connection.
+
+| Key | Effect |
+| --- | --- |
+| `a` | Switch between voice detection and continuous transmission while unmuted |
+| `[` / `]` | Lower the threshold to catch quiet speech or raise it to reject more background sounds, in 5 dB steps |
+| `n` | Toggle local RNNoise filtering. In detection mode the filter also checks for speech |
+
+Noise suppression starts off and requires the optional RNNoise shared library on the machine running the client. If it is unavailable, the panel reports that and leaves it off. If words are clipped, try **[** while muted, then unmute and try again. Compare with continuous mode and RNNoise off to isolate the cause. A headset still helps with echo.
 
 #### Checking choppy playback
 
