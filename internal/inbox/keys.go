@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/cortexobscura/kallisti-tui/internal/session"
 	"github.com/rivo/uniseg"
 )
 
@@ -37,6 +38,16 @@ func left(s string) int {
 func (m *model) key(key, text string) tea.Cmd {
 	if key == "ctrl+c" {
 		return tea.Quit
+	}
+	if m.chat == nil {
+		if key == "q" {
+			return tea.Quit
+		}
+		if key == "R" && m.recovery.paused {
+			m.recovery.attempt = 0
+			return m.reconnect()
+		}
+		return nil
 	}
 	if m.help {
 		if key != "" {
@@ -75,6 +86,19 @@ func (m *model) key(key, text string) tea.Cmd {
 		m.help = true
 	case "q":
 		return tea.Quit
+	case "R":
+		if r.retryable() {
+			return m.transmit(r)
+		}
+	case "D":
+		if r.uncertain {
+			r.draft = ""
+			r.reply = 0
+			r.pending = ""
+			r.uncertain = false
+			r.cursor = 0
+			m.notice = "Local draft discarded"
+		}
 	case "j", "down":
 		r.selected = min(r.selected+1, max(0, len(r.messages)-1))
 		r.offset = 0
@@ -85,7 +109,7 @@ func (m *model) key(key, text string) tea.Cmd {
 		} else if r.more && !r.loading && len(r.messages) > 0 {
 			before := r.messages[0].ID
 			r.loading = true
-			return m.write(func(ctx context.Context) error { return m.chat.Older(ctx, r.id, before) })
+			return m.write(func(c *session.Chat, ctx context.Context) error { return c.Older(ctx, r.id, before) })
 		}
 	case "pgdown":
 		r.offset += max(1, m.height-8)
@@ -111,7 +135,7 @@ func (m *model) key(key, text string) tea.Cmd {
 	case "m":
 		id := r.current().ID
 		if id > r.read {
-			return m.write(func(ctx context.Context) error { return m.chat.MarkRead(ctx, r.id, id) })
+			return m.write(func(c *session.Chat, ctx context.Context) error { return c.MarkRead(ctx, r.id, id) })
 		}
 	}
 	return nil
@@ -131,12 +155,12 @@ func (m *model) choose(key, text string) tea.Cmd {
 		e := items[min(m.index, len(items)-1)]
 		if e.room != nil {
 			m.waiting = nil
-			return m.open(e.room)
+			return m.open(e.room, compose)
 		}
 		id := e.peer.ID
 		m.waiting = &id
 		m.notice = "Opening DM…"
-		return m.write(func(ctx context.Context) error { return m.chat.Direct(ctx, id) })
+		return m.write(func(c *session.Chat, ctx context.Context) error { return c.Direct(ctx, id) })
 	default:
 		if m.mode == search {
 			if key == "backspace" {
@@ -167,6 +191,12 @@ func (m *model) choose(key, text string) tea.Cmd {
 
 func (m *model) edit(key, text string) tea.Cmd {
 	r := m.active
+	if r.pending != "" {
+		if key == "esc" {
+			m.mode = browse
+		}
+		return nil
+	}
 	prefix, tail := r.draft[:r.cursor], r.draft[r.cursor:]
 	m.notice = ""
 	switch key {

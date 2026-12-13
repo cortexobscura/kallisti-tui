@@ -124,7 +124,7 @@ func run(ctx context.Context, args []string, out io.Writer, input ask) (err erro
 	}
 	defer func() { _ = chat.Close() }()
 	if args[0] == "chat" {
-		return inbox.Run(ctx, chat, origin, s.Name)
+		return inbox.Run(ctx, chat, origin, s)
 	}
 	_, _ = fmt.Fprintf(out, "Signed in as %s. Available channels: %d\n", strconv.QuoteToASCII(s.Name), len(chat.Channels))
 	for _, ch := range chat.Channels {

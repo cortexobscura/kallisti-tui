@@ -10,7 +10,11 @@ import (
 	"github.com/coder/websocket"
 )
 
-var ErrRevoked = errors.New("session revoked")
+var (
+	ErrRevoked      = errors.New("session revoked")
+	ErrDisconnected = errors.New("connection interrupted")
+	ErrRefresh      = errors.New("chat access or state changed")
+)
 
 type Channel struct {
 	ID   int64
@@ -72,7 +76,12 @@ type Chat struct {
 	pending          []Event
 }
 
-func (c *Chat) Close() error { return c.ws.CloseNow() }
+func (c *Chat) Close() error {
+	if c.ws == nil {
+		return nil
+	}
+	return c.ws.CloseNow()
+}
 
 func (s *Session) Open(ctx context.Context) (*Chat, error) {
 	if s.token == "" || len(s.Name) == 0 || len(s.Name) > 256 {
@@ -80,13 +89,16 @@ func (s *Session) Open(ctx context.Context) (*Chat, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	ws, _, err := websocket.Dial(ctx, s.origin+"/ws", &websocket.DialOptions{
+	ws, resp, err := websocket.Dial(ctx, s.origin+"/ws", &websocket.DialOptions{
 		HTTPClient:   s.client,
 		HTTPHeader:   http.Header{"Origin": {s.origin}},
 		Subprotocols: []string{"kallisti", "kallisti.session." + s.token},
 	})
 	if err != nil {
-		return nil, errors.New("session websocket connection failed")
+		if resp != nil && (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden) {
+			return nil, ErrRevoked
+		}
+		return nil, ErrDisconnected
 	}
 	ws.SetReadLimit(maxPayload + 1)
 	c := &Chat{ws: ws}
@@ -136,12 +148,17 @@ func (c *Chat) Next(ctx context.Context) (Event, error) {
 }
 
 func (c *Chat) read(ctx context.Context) (Event, error) {
+	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
 	kind, data, err := c.ws.Read(ctx)
 	if err != nil {
-		if websocket.CloseStatus(err) == websocket.StatusPolicyViolation {
+		switch websocket.CloseStatus(err) {
+		case websocket.StatusPolicyViolation:
 			return Event{}, ErrRevoked
+		case -1, websocket.StatusGoingAway, websocket.StatusInternalError:
+			return Event{}, ErrDisconnected
 		}
-		return Event{}, errors.New("session read failed")
+		return Event{}, errors.New("server closed chat")
 	}
 	if kind == websocket.MessageBinary {
 		err = c.decoder.feed(data, func(kind uint16, body []byte) error { return c.handleFrame(ctx, kind, body) })
@@ -157,7 +174,7 @@ func decodeEvent(data []byte) (Event, error) {
 	}
 	switch header.Type {
 	case "resync", "channels", "private", "roles", "read-only":
-		return Event{}, errors.New("chat access or state changed, reconnect to refresh")
+		return Event{}, ErrRefresh
 	case "error":
 		return Event{Type: "error", Nonce: header.Nonce}, nil
 	case "member":
@@ -216,7 +233,7 @@ func (c *Chat) handleFrame(ctx context.Context, kind uint16, body []byte) error 
 		}
 		c.id = id
 		if c.ws.Write(ctx, websocket.MessageBinary, silence(id)) != nil {
-			return errors.New("cannot mute session")
+			return ErrDisconnected
 		}
 	}
 	return nil
@@ -228,7 +245,7 @@ func (c *Chat) write(ctx context.Context, req any) error {
 		return err
 	}
 	if c.ws.Write(ctx, websocket.MessageText, data) != nil {
-		return errors.New("chat write failed")
+		return ErrDisconnected
 	}
 	return nil
 }
@@ -258,7 +275,7 @@ func (c *Chat) Direct(ctx context.Context, user uint32) error {
 
 func (c *Chat) Ping(ctx context.Context) error {
 	if c.ws.Write(ctx, websocket.MessageBinary, frame(3, nil)) != nil {
-		return errors.New("session ping failed")
+		return ErrDisconnected
 	}
 	return nil
 }

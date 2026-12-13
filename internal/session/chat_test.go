@@ -115,7 +115,7 @@ func TestChatStartup(t *testing.T) {
 
 func TestInboxEvents(t *testing.T) {
 	for _, kind := range []string{"channels", "private", "roles", "read-only", "resync"} {
-		if _, err := decodeEvent(fmt.Appendf(nil, `{"type":%q}`, kind)); err == nil {
+		if _, err := decodeEvent(fmt.Appendf(nil, `{"type":%q}`, kind)); err != ErrRefresh {
 			t.Errorf("unsafe continuation on %s", kind)
 		}
 	}

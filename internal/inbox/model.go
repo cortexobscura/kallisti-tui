@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"crypto/rand"
-	"errors"
 	"regexp"
 	"slices"
 	"strings"
@@ -27,6 +26,10 @@ type room struct {
 	cursor                int
 	reply                 int64
 	pending               string
+	sentAt                time.Time
+	uncertain             bool
+	peerID                uint32
+	changes               map[int64]*session.Message
 }
 
 type entry struct {
@@ -64,6 +67,9 @@ type model struct {
 	index, width, height int
 	help, plain          bool
 	failed               error
+	recovery             recovery
+	reopen               func(context.Context) (*session.Chat, error)
+	detach               func() bool
 }
 
 func newModel(ctx context.Context, c *session.Chat, server, me string) *model {
@@ -74,7 +80,7 @@ func newModel(ctx context.Context, c *session.Chat, server, me string) *model {
 		m.add(ch.ID, "#"+ch.Name, false)
 	}
 	for _, dm := range e.Directs {
-		m.add(dm.Channel, "@"+dm.Peer.Name, true)
+		m.add(dm.Channel, "@"+dm.Peer.Name, true).peerID = dm.Peer.ID
 	}
 	for _, p := range e.Members {
 		m.members[p.ID] = p
@@ -198,9 +204,10 @@ func (m *model) receive(e session.Event) tea.Cmd {
 	switch e.Type {
 	case "dm":
 		r = m.add(e.Channel, "@"+e.Peer.Name, true)
+		r.peerID = e.Peer.ID
 		if m.waiting != nil && *m.waiting == e.Peer.ID {
 			m.waiting = nil
-			return m.open(r)
+			return m.open(r, compose)
 		}
 	case "member":
 		if e.Gone {
@@ -213,7 +220,7 @@ func (m *model) receive(e session.Event) tea.Cmd {
 			return nil
 		}
 		first := !r.loaded
-		r.merge(e.Messages)
+		r.mergeHistory(e.Messages)
 		r.loading = false
 		r.loaded = true
 		r.more = e.More
@@ -259,6 +266,7 @@ func (m *model) receive(e session.Event) tea.Cmd {
 			}
 		}
 		if e.Nonce != "" && e.Nonce == r.pending {
+			r.uncertain = false
 			r.pending = ""
 			r.draft = ""
 			r.cursor = 0
@@ -271,6 +279,9 @@ func (m *model) receive(e session.Event) tea.Cmd {
 		}
 	case "message-edited":
 		if r = m.rooms[e.Message.Channel]; r != nil {
+			if r.loading {
+				r.remember(e.Message.ID, &e.Message)
+			}
 			for i, msg := range r.messages {
 				if msg.ID == e.Message.ID {
 					r.messages[i] = e.Message
@@ -288,6 +299,13 @@ func (m *model) receive(e session.Event) tea.Cmd {
 		ids := map[int64]bool{e.ID: true}
 		for _, id := range e.IDs {
 			ids[id] = true
+		}
+		if r.loading {
+			for id := range ids {
+				if id != 0 {
+					r.remember(id, nil)
+				}
+			}
 		}
 		anchor := r.current().ID
 		r.messages = slices.DeleteFunc(r.messages, func(msg session.Message) bool { return ids[msg.ID] })
@@ -307,7 +325,7 @@ func (m *model) receive(e session.Event) tea.Cmd {
 			}
 		}
 		m.recount(r)
-		if ids[r.reply] && r.reply != 0 {
+		if ids[r.reply] && r.reply != 0 && r.pending == "" {
 			r.reply = 0
 			m.notice = "Reply target deleted"
 			if m.active == r {
@@ -319,47 +337,42 @@ func (m *model) receive(e session.Event) tea.Cmd {
 		m.waiting = nil
 		for _, r := range m.rooms {
 			if e.Nonce != "" && r.pending == e.Nonce {
+				r.uncertain = false
 				r.pending = ""
 				m.notice = "Send refused · draft kept"
 			}
-			r.loading = false
+			if e.Nonce == "" {
+				r.loading = false
+			}
 		}
 	case "ready":
-		return m.stop(errors.New("channel state changed, sign in again"))
+		return m.interrupt(session.ErrRefresh)
 	}
 	return nil
 }
 
 type tick struct{}
-type failure struct{ err error }
 
-func (m *model) stop(err error) tea.Cmd { m.failed = err; return tea.Quit }
-func (m *model) read() tea.Msg {
-	e, err := m.chat.Next(m.ctx)
-	if err != nil {
-		return failure{err}
-	}
-	return e
-}
 func timer() tea.Cmd           { return tea.Tick(10*time.Second, func(time.Time) tea.Msg { return tick{} }) }
-func (m *model) Init() tea.Cmd { return tea.Batch(m.read, timer()) }
-func (m *model) write(f func(context.Context) error) tea.Cmd {
-	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(m.ctx, 5*time.Second)
-		defer cancel()
-		if err := f(ctx); err != nil {
-			return failure{err}
-		}
-		return nil
-	}
-}
+func (m *model) Init() tea.Cmd { return tea.Batch(m.read(), timer()) }
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch v := msg.(type) {
+	case connected:
+		return m, m.restore(v)
 	case failure:
-		return m, m.stop(v.err)
+		if v.source != m.chat {
+			return m, nil
+		}
+		return m, m.interrupt(v.err)
 	case tick:
-		return m, tea.Batch(timer(), m.write(m.chat.Ping))
-	case session.Event:
+		if m.chat == nil {
+			return m, timer()
+		}
+		return m, tea.Batch(timer(), m.write((*session.Chat).Ping))
+	case incoming:
+		if v.source != m.chat {
+			return m, nil
+		}
 		// keep enter pointed at the highlighted conversation when badges reorder.
 		var focus entry
 		if m.mode == list || m.mode == search {
@@ -368,7 +381,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				focus = items[m.index]
 			}
 		}
-		cmd := m.receive(v)
+		cmd := m.receive(v.event)
 		if focus != (entry{}) && (m.mode == list || m.mode == search) {
 			items := m.entries()
 			m.index = max(0, min(m.index, len(items)-1))
@@ -376,7 +389,10 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.index = i
 			}
 		}
-		return m, tea.Batch(cmd, m.read)
+		if m.chat == nil {
+			return m, cmd
+		}
+		return m, tea.Batch(cmd, m.read())
 	case tea.WindowSizeMsg:
 		m.width = v.Width
 		m.height = v.Height
@@ -388,9 +404,12 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m *model) open(r *room) tea.Cmd {
+func (m *model) open(r *room, focus mode) tea.Cmd {
 	m.active = r
-	m.mode = browse
+	m.mode = focus
+	if r.pending != "" {
+		m.mode = browse
+	}
 	m.query = ""
 	m.notice = ""
 	m.index = 0
@@ -398,16 +417,29 @@ func (m *model) open(r *room) tea.Cmd {
 		return nil
 	}
 	r.loading = true
-	return m.write(func(ctx context.Context) error { return m.chat.History(ctx, r.id) })
+	return m.write(func(c *session.Chat, ctx context.Context) error { return c.History(ctx, r.id) })
 }
 
 func (m *model) send(r *room) tea.Cmd {
+	if !r.loaded {
+		m.notice = "Wait for history before sending"
+		return nil
+	}
+	if !r.hasTarget() {
+		m.notice = "Load the reply target or Ctrl+R to detach"
+		return nil
+	}
 	if strings.TrimSpace(r.draft) == "" || r.pending != "" {
 		return nil
 	}
-	nonce, text, reply := rand.Text(), r.draft, r.reply
-	r.pending = nonce
-	m.mode = browse
+	r.pending = rand.Text()
+	r.sentAt = time.Now()
+	return m.transmit(r)
+}
+
+func (m *model) transmit(r *room) tea.Cmd {
+	nonce, text, reply := r.pending, r.draft, r.reply
+	r.uncertain = false
 	m.notice = "Sending…"
-	return m.write(func(ctx context.Context) error { return m.chat.Send(ctx, r.id, reply, text, nonce) })
+	return m.write(func(c *session.Chat, ctx context.Context) error { return c.Send(ctx, r.id, reply, text, nonce) })
 }

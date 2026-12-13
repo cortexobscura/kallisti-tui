@@ -42,15 +42,28 @@ func runSession(t *testing.T, lobby bool) {
 	check(err)
 	notes := make(chan string, 10)
 	hub.Push = func(name string, _ push.Note) { notes <- name }
-	if !lobby {
+	// give only the fixture moderator permission to change channel access.
+	const pw = "disposable test account"
+	hash, err := password.Hash(pw)
+	check(err)
+	cert, key, err := certs.Generate("fixturemod")
+	check(err)
+	mod, err := db.CreateAccount(store.Account{Name: "fixturemod", PasswordHash: hash, CertPEM: cert, KeyPEM: key}, time.Now(), "")
+	check(err)
+	{
 		mdb, err := mumbled.OpenDB(db.DB())
 		check(err)
 		check(mdb.InitLobby())
+		moderator, err := mdb.RegisterUser(mod.Name, accountCertHash(mod))
+		check(err)
 		rooms, err := mdb.Channels()
 		check(err)
 		for _, room := range rooms {
 			if room.ID == 0 {
-				room.ACLs = nil
+				if !lobby {
+					room.ACLs = nil
+				}
+				room.ACLs = append(room.ACLs, mumbled.ACL{ApplyHere: true, HasUser: true, UserID: moderator, Allow: mumbled.Write})
 				check(mdb.SaveChannel(&room))
 			}
 		}
@@ -76,9 +89,6 @@ func runSession(t *testing.T, lobby bool) {
 	mux.Handle("/api/", accounts)
 	srv := httptest.NewTLSServer(mux)
 	defer srv.Close()
-	const pw = "disposable test account"
-	hash, err := password.Hash(pw)
-	check(err)
 	for _, name := range []string{"alice", "bob"} {
 		cert, key, err := certs.Generate(name)
 		check(err)
@@ -193,16 +203,28 @@ func runSession(t *testing.T, lobby bool) {
 			t.Fatal("read position did not sync")
 		}
 	}
+	// bob observes delivery, but alice closes without reading the acknowledgement.
 	check(text.Send(ctx, channel, original.ID, "hi bob", "reply"))
-	reply := event(text, "message", "reply").Message
 	seen := event(bob, "message", "").Message
-	if reply.ID == 0 || seen.ID != reply.ID || seen.Author != "alice" || !seen.Verified || seen.Bot || seen.Reply == nil || seen.Reply.ID != original.ID {
+	if seen.ID == 0 || seen.Author != "alice" || !seen.Verified || seen.Bot || seen.Reply == nil || seen.Reply.ID != original.ID {
 		t.Fatal("human reply mismatch")
 	}
 	voice.Speak(ctx, t, 2)
 	bob.Hear(ctx, t, voice.ID(), 2)
 	check(text.Close())
 	wait(func() bool { return !b.srv.MayRead(text.ID(), 0) })
+	// change history while the terminal is disconnected.
+	check(bob.Send(ctx, channel, 0, "remove me", "remove"))
+	removed := event(bob, "message", "remove").Message
+	check(bob.Request(ctx, map[string]any{"type": "edit-message", "message": original.ID, "text": "updated"}))
+	if edit := event(bob, "message-edited", ""); edit.Message.ID != original.ID || edit.Message.Text != "updated" {
+		t.Fatal("missing edit")
+	}
+	check(bob.Request(ctx, map[string]any{"type": "delete-message", "message": removed.ID}))
+	if deleted := event(bob, "message-deleted", ""); deleted.ID != removed.ID {
+		t.Fatal("missing deletion")
+	}
+
 	again := open(account)
 	defer again.Close()
 	if _, ok := b.srv.UserChannel(again.ID()); ok || !inVoice(voice) {
@@ -210,9 +232,20 @@ func runSession(t *testing.T, lobby bool) {
 	}
 	voice.Speak(ctx, t, 3)
 	bob.Hear(ctx, t, voice.ID(), 3)
+	// resync delivers a fresh snapshot, and an explicit nonce retry must
+	// acknowledge the same stored reply even after its parent was edited.
+	check(again.Request(ctx, map[string]any{"type": "resync"}))
+	if snapshot := event(again, "ready", ""); snapshot.Reads[channel] < original.ID {
+		t.Fatal("resync lost read position")
+	}
+	check(again.Send(ctx, channel, original.ID, "hi bob", "reply"))
+	reply := event(again, "message", "reply").Message
+	if reply.ID != seen.ID || reply.Reply == nil || reply.Reply.ID != original.ID {
+		t.Fatal("retry created another reply")
+	}
 	check(again.History(ctx, channel))
 	got := event(again, "history", "").Messages
-	if len(got) != 2 || got[1].ID != reply.ID {
+	if len(got) != 2 || got[0].ID != original.ID || got[0].Text != "updated" || got[1].ID != reply.ID {
 		t.Fatal("reconnected history mismatch")
 	}
 	if again.Initial.Reads[channel] < original.ID {
@@ -321,6 +354,35 @@ func runSession(t *testing.T, lobby bool) {
 	check(err)
 	recovered := open(current)
 	defer recovered.Close()
+	// while alice is disconnected, restrict the previously visible text channel.
+	check(recovered.Close())
+	wait(func() bool { return !b.srv.MayRead(recovered.ID(), 0) })
+	admin := open(login("fixturemod"))
+	defer admin.Close()
+	channels, err := db.Channels()
+	check(err)
+	if len(channels) != 1 || channels[0].ID != channel || channels[0].Mumble == 0 {
+		t.Fatal("missing text mirror")
+	}
+	check(b.srv.SetPrivate(admin.ID(), channels[0].Mumble, true, nil))
+	restricted := open(current)
+	defer restricted.Close()
+	for _, ch := range restricted.Channels {
+		if ch.ID == channel {
+			t.Fatal("revoked channel still listed")
+		}
+	}
+	check(restricted.History(ctx, channel))
+	for {
+		e, err := restricted.Next(ctx)
+		check(err)
+		if e.Type == "history" {
+			t.Fatal("revoked history still accessible")
+		}
+		if e.Type == "error" {
+			break
+		}
+	}
 	check(current.Logout(ctx))
-	revoked(recovered)
+	revoked(restricted)
 }

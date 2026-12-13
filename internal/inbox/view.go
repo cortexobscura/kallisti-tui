@@ -12,10 +12,17 @@ import (
 	"github.com/cortexobscura/kallisti-tui/internal/session"
 )
 
-func Run(ctx context.Context, c *session.Chat, server, me string) error {
+func Run(ctx context.Context, c *session.Chat, server string, account *session.Session) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	m := newModel(ctx, c, server, me)
+	m := newModel(ctx, c, server, account.Name)
+	snapshot := *account
+	m.reopen = snapshot.Open
+	defer func() {
+		if m.chat != nil {
+			_ = m.chat.Close()
+		}
+	}()
 	_, m.plain = os.LookupEnv("NO_COLOR")
 	_, err := tea.NewProgram(m, tea.WithContext(ctx)).Run()
 	if err != nil {
@@ -173,6 +180,13 @@ func (m *model) render() string {
 	if w < 16 || h < 7 {
 		return fit("Resize terminal", w)
 	}
+	if m.chat == nil {
+		state := fmt.Sprintf("Reconnecting · attempt %d/%d", m.recovery.attempt, maxAttempts)
+		if m.recovery.paused {
+			state = "Offline · R retry"
+		}
+		return fit(state, w) + "\n" + fit("q sign out", w)
+	}
 	title := "Inbox"
 	hint := "↑↓ choose   Enter open   Ctrl+K find / DM   ? help   q quit"
 	status := m.notice
@@ -206,6 +220,18 @@ func (m *model) render() string {
 		}
 		if r.pending != "" {
 			status = "Sending · awaiting confirmation"
+			if r.uncertain {
+				status = "Unconfirmed: " + oneLine(r.draft)
+				hint = "D discard · retry expired"
+				if !r.loaded {
+					hint = "Refreshing history…"
+				} else if !r.hasTarget() {
+					hint = "Load reply target · D discard"
+				}
+				if r.retryable() {
+					hint = "R retry same send · D discard"
+				}
+			}
 		}
 		if m.mode == compose {
 			title = "To " + oneLine(r.name)
@@ -217,7 +243,7 @@ func (m *model) render() string {
 					}
 				}
 			}
-			hint = "Enter send   Esc keep   Ctrl+J newline   Ctrl+R unreply"
+			hint = "Enter send   Esc browse   Ctrl+J newline   Ctrl+R unreply"
 			before := strings.ReplaceAll(r.draft[:r.cursor], "\n", "↵ ")
 			after := strings.ReplaceAll(r.draft[r.cursor:], "\n", "↵ ")
 			before = ansi.TruncateLeft(before, max(0, ansi.StringWidth(before)-w+6), "…")

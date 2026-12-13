@@ -41,6 +41,7 @@ func TestKeyboardReplyAndDraft(t *testing.T) {
 	if r.read != 10 || r.current().ID != 11 {
 		t.Fatal("opening changed read state or missed first unread")
 	}
+	key(m, "esc")
 	key(m, "r")
 	_, cmd := m.Update(tea.PasteMsg{Content: "one\r\ntwo\x1b\x07"})
 	if cmd != nil || r.draft != "one\ntwo" || r.reply != 11 || !strings.Contains(m.render(), "one↵ two") {
@@ -53,8 +54,8 @@ func TestKeyboardReplyAndDraft(t *testing.T) {
 		t.Fatal("draft crossed channels")
 	}
 	key(m, "esc")
+	key(m, "esc")
 	key(m, "enter")
-	key(m, "i")
 	if r.reply != 11 || m.active != r {
 		t.Fatal("lost reply target")
 	}
@@ -65,7 +66,6 @@ func TestKeyboardReplyAndDraft(t *testing.T) {
 	if r.pending != "" || r.draft == "" {
 		t.Fatal("rejected draft lost")
 	}
-	key(m, "i")
 	key(m, "enter")
 	m.receive(session.Event{Type: "message", Nonce: r.pending, Message: session.Message{ID: 13, Channel: 1, Author: "alice"}})
 	if r.draft != "" || r.reply != 0 || r.pending != "" || r.current().ID != 13 {
@@ -78,6 +78,7 @@ func TestReadAndPagination(t *testing.T) {
 	key(m, "enter")
 	history(m)
 	r := m.active
+	key(m, "esc")
 	if key(m, "m") == nil || r.read != 10 {
 		t.Fatal("mark must wait for server")
 	}
@@ -121,7 +122,7 @@ func TestDirectSelection(t *testing.T) {
 		t.Fatal("unrelated dm stole focus")
 	}
 	m.receive(session.Event{Type: "dm", Channel: 7, Peer: session.Peer{ID: 4, Name: "bob"}})
-	if m.active == nil || m.active.name != "@bob" {
+	if m.active == nil || m.active.name != "@bob" || m.mode != compose {
 		t.Fatal("wrong peer")
 	}
 	m.receive(session.Event{Type: "message", Message: session.Message{Channel: 3, ID: 20, Author: "mia"}})
@@ -136,7 +137,6 @@ func TestTerminalSafetyAndWidth(t *testing.T) {
 	history(m)
 	m.active.name = "#\x1b[2J\n界"
 	m.active.messages[1].Text = "\x1b]52;c;data\x07\u202e" + strings.Repeat("界👨‍👩‍👦", 25)
-	key(m, "i")
 	m.key("", "e\u0301👨‍👩‍👦")
 	key(m, "backspace")
 	if m.active.draft != "e\u0301" {
@@ -168,9 +168,39 @@ func TestIncomingDMDoesNotRetargetEnter(t *testing.T) {
 	m := fixture(t)
 	key(m, "down")
 	selected := m.entries()[m.index].room
-	m.Update(session.Event{Type: "message", Message: session.Message{ID: 77, Channel: 3, Author: "mia"}})
+	m.Update(incoming{m.chat, session.Event{Type: "message", Message: session.Message{ID: 77, Channel: 3, Author: "mia"}}})
 	key(m, "enter")
 	if m.active != selected {
 		t.Fatal("incoming DM retargeted enter")
+	}
+}
+
+func TestOpenStartsTypingAndEscapeBrowses(t *testing.T) {
+	m := fixture(t)
+	key(m, "/")
+	m.key("w", "w")
+	key(m, "enter")
+	m.Update(tea.KeyPressMsg{Code: 'j', Text: "j"})
+	if m.mode != compose || m.active.draft != "j" || key(m, "enter") != nil {
+		t.Fatal("lost early input or sent before history")
+	}
+	history(m)
+	if key(m, "enter") == nil {
+		t.Fatal("send unavailable")
+	}
+	m.receive(session.Event{Type: "message", Nonce: m.active.pending, Message: session.Message{ID: 13, Channel: 1, Author: "alice"}})
+	m.Update(tea.KeyPressMsg{Code: 'k', Text: "k"})
+	if m.active.draft != "k" {
+		t.Fatal("composer lost focus after send")
+	}
+	key(m, "esc")
+	key(m, "k")
+	if m.mode != browse || m.active.current().ID != 12 {
+		t.Fatal("history navigation unavailable")
+	}
+	key(m, "esc")
+	key(m, "j")
+	if m.mode != list || m.index != 1 {
+		t.Fatal("inbox navigation unavailable")
 	}
 }

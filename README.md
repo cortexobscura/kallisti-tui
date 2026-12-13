@@ -6,6 +6,8 @@ A Go terminal client in early development for [Kallisti](https://github.com/kall
 
 Voice is a core feature. The first release focuses on text while preserving voice sessions on other devices. General-purpose Mumble client support is out of scope.
 
+The client uses Kallisti’s web protocol. HTTPS handles accounts. The authenticated `/ws` connection carries JSON chat events and binary Mumble frames. User messages appear under your own account. CI tests one pinned server revision, so compatibility with later upstream changes needs separate verification.
+
 ## Try the terminal client
 
 Use a trusted interactive terminal, Go 1.27.4 or newer and an existing password account on a built-in Kallisti server. Replace the example origin with your server. Over SSH, allocate a terminal with `ssh -t`.
@@ -36,7 +38,8 @@ Start with unread direct messages and mentions, followed by other unread convers
 | Where | Key | Action |
 | --- | --- | --- |
 | Inbox or history | ↑ ↓ or k j | Select a conversation or message |
-| Inbox | Enter | Open the selected conversation at the first loaded unread message |
+| Inbox | / | Search conversations and registered people |
+| Inbox | Enter | Open the conversation and start typing immediately |
 | Anywhere | Ctrl+K | Filter conversations and registered people by name, then Enter to open a chat or start a DM |
 | History | ↑ at the top | Fetch older messages while keeping the selection in place |
 | History | Home / End | Jump to the first or last loaded message |
@@ -46,14 +49,24 @@ Start with unread direct messages and mentions, followed by other unread convers
 | Composer | Enter / Ctrl+J | Send / insert a newline |
 | Composer | ← → or Home / End | Move within the draft |
 | Composer | Ctrl+R / Ctrl+U | Remove the reply target / clear the draft and reply |
-| Composer | Esc | Keep the draft in this conversation and return to history |
+| Composer | Esc | Keep the draft and switch to history for j/k navigation |
 | History or search | Esc | Go back |
 | Inbox or history | ? / q | Help / sign out |
 | Anywhere | Ctrl+C | Quit and attempt logout |
 
-Use a terminal with bracketed paste for multiline input. The composer shows line breaks as `↵` and waits for Enter to send. The server limit is 2,000 characters. A send stays pending until acknowledged. A refused send keeps its draft. Drafts and scroll positions live in memory **only until exit or connection loss**.
+Opening a channel or DM focuses the composer. You can type while history loads. If history is still loading, press Enter again once it arrives to send. After sending, wait for confirmation before typing the next message. Esc switches to history and a second Esc returns to the inbox. Reconnected conversations open in history mode for review.
 
-The sidebar appears at 82 columns. In narrower panes use Esc for the inbox and Ctrl+K to switch. Set `NO_COLOR=1` for plain text. A dropped connection, resync request or access change ends the session. Reopen `chat` to refresh state. Automatic recovery, attachments, threads and audio controls remain future work.
+Use a terminal with bracketed paste for multiline input. The composer shows line breaks as `↵` and waits for Enter to send. The server limit is 2,000 characters. A send stays pending until acknowledged. A refused send keeps its draft. Drafts stay in memory until you exit or lose access to their conversation.
+
+The sidebar appears at 82 columns. In narrower panes use Esc for the inbox and Ctrl+K to switch. Set `NO_COLOR=1` for plain text. Attachments, threads and audio controls remain future work.
+
+### Interrupted chats
+
+When the connection drops or the server requests a refresh, the inbox hides previous content and reconnects using the existing login. The client waits 1, 2, 4, 8 and 16 seconds between attempts. After five failures press **R** to try again or **q** to sign out. A revoked session ends the client. Sign in again to continue.
+
+The inbox reloads channels, DMs, unread counts and the active conversation from the server. Scroll position resets. Press **i** to resume a draft in a conversation you can still access. If the original reply target is outside the loaded page, load older history or use Ctrl+R in the composer to detach it.
+
+**Unconfirmed sends never retry automatically.** Check the refreshed history first. If the message arrived, press **D** to discard the local draft. This leaves the server copy alone. If it did not arrive, press **R** in that conversation to retry with the same message identifier. Retry requires a loaded reply target and expires after 23 hours. A deleted message can be posted again if retried.
 
 [Protocol findings and acceptance plan](DESIGN.md) covers session behavior and its effect on voice and push.
 
