@@ -15,7 +15,7 @@ def label(value):
     return " ".join(re.sub(r"[^\w .,/!?+()'-]", " ", clean).split())[:140]
 
 
-def message(repo, event, data):
+def message(repo, event, data, merged_pr=""):
     base = f"https://github.com/{repo}"
     if event == "workflow_dispatch":
         return f"{repo} · Kallisti notification test\n{base}"
@@ -31,7 +31,10 @@ def message(repo, event, data):
             url += f"#issuecomment-{int(data['comment']['id'])}"
         summary = f"{actor} {verb} {kind} #{number} · {label(item['title'])}"
     elif event.startswith("pull_request"):
-        item = data["pull_request"]
+        item = data.get("pull_request")
+        # the main push handles merges, including merges from forks.
+        if not item or (event == "pull_request" and item.get("merged")):
+            return None
         number = int(item["number"])
         url = f"{base}/pull/{number}"
         if event == "pull_request_review_comment":
@@ -44,8 +47,6 @@ def message(repo, event, data):
                 "changes_requested": "requested changes on",
             }.get(review["state"], "reviewed")
             url += f"#pullrequestreview-{int(review['id'])}"
-        elif item.get("merged"):
-            verb = "merged"
         elif data["action"] == "ready_for_review":
             verb = "requested review of"
         else:
@@ -55,8 +56,12 @@ def message(repo, event, data):
         if data.get("deleted"):
             return None
         sha = data["after"]
-        url = f"{base}/commit/{sha}"
-        summary = f"{actor} pushed to main · {sha[:7]}"
+        if re.fullmatch(r"[1-9][0-9]*", merged_pr):
+            url = f"{base}/pull/{merged_pr}"
+            summary = f"{actor} merged PR #{merged_pr} into main · {sha[:7]}"
+        else:
+            url = f"{base}/commit/{sha}"
+            summary = f"{actor} pushed to main · {sha[:7]}"
     elif event == "create":
         summary = f"{actor} created {data['ref_type']} {label(data['ref'])}"
         url = base + ("/tags" if data["ref_type"] == "tag" else "/branches")
@@ -115,7 +120,9 @@ def main():
         print("Notifications disabled: webhook secret unavailable")
         return
     data = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
-    content = message(os.environ["GITHUB_REPOSITORY"], event, data)
+    content = message(
+        os.environ["GITHUB_REPOSITORY"], event, data, os.getenv("MERGED_PR", "")
+    )
     if content:
         try:
             deliver(endpoint, content)

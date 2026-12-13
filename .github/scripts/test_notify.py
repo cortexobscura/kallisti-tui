@@ -31,10 +31,13 @@ class Notifications(unittest.TestCase):
                 "commented on PR",
                 "/pull/7#issuecomment-42",
             ),
+            ("pull_request", {}, "opened PR #7", "/pull/7"),
+            ("pull_request", {"action": "closed"}, "closed PR #7", "/pull/7"),
+            ("pull_request", {"action": "reopened"}, "reopened PR #7", "/pull/7"),
             (
-                "pull_request_target",
-                {"action": "closed", "pull_request": dict(ITEM, merged=True)},
-                "merged PR #7",
+                "pull_request",
+                {"action": "ready_for_review"},
+                "requested review of PR #7",
                 "/pull/7",
             ),
             (
@@ -85,6 +88,20 @@ class Notifications(unittest.TestCase):
                 self.assertEqual(url, "https://github.com/" + REPO + suffix)
                 for forbidden in ("private text", "@", "https:", "\u202e"):
                     self.assertNotIn(forbidden, summary)
+
+    def test_merge_is_reported_by_main_push_only(self):
+        closed = dict(EVENT, action="closed", pull_request=dict(ITEM, merged=True))
+        self.assertIsNone(notify.message(REPO, "pull_request", closed))
+        self.assertIsNone(notify.message(REPO, "pull_request", {}))
+        push = dict(EVENT, after="abc12345")
+        self.assertEqual(
+            notify.message(REPO, "push", push, "7"),
+            "example/project · alex merged PR #7 into main · abc1234\nhttps://github.com/example/project/pull/7",
+        )
+        self.assertEqual(
+            notify.message(REPO, "push", push, "7/other"),
+            notify.message(REPO, "push", push),
+        )
 
     def test_quiet_events(self):
         self.assertIsNone(
