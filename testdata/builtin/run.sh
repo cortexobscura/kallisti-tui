@@ -14,4 +14,4 @@ cd "$tmp/server"
 unset MUMBLED_SUPERUSER_PASSWORD
 export GOWORK=off
 go test -race -count=1 -timeout=60s -v ./cmd/server ./internal/auth ./internal/mumbled ./internal/sidecar \
-  -run '^(TestTUISession|TestChallenge|TestTextOnlySessionsNeitherHearNorSpeak|TestOnlineCountsTextOnlySessions|TestTheLobbyDoesNotRestoreTheLastChannel|TestWantsPush|TestPushes)$'
+  -run '^(TestTUISession|TestResyncAfterOverflow|TestNonceRetryAfterPrivateAccessRevoked|TestPrivateTextChannelsAreOnlyForWhoSeesTheirMirror|TestChallenge|TestTextOnlySessionsNeitherHearNorSpeak|TestOnlineCountsTextOnlySessions|TestTheLobbyDoesNotRestoreTheLastChannel|TestWantsPush|TestPushes)$'
