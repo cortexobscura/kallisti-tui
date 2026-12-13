@@ -14,6 +14,9 @@ import (
 )
 
 type room struct {
+	mirror                uint32
+	historyAttempt        *historyTimeout
+	sendAttempt           *sendTimeout
 	files                 []session.Upload
 	thread                *session.Thread
 	reactionChanges       map[int64][]session.Reaction
@@ -57,6 +60,8 @@ const (
 )
 
 type model struct {
+	roles                session.Roles
+	restrictions         []session.Restriction
 	file                 *filePrompt
 	starts               map[int64]*room
 	follows              map[int64]bool
@@ -89,8 +94,9 @@ func newModel(ctx context.Context, c *session.Chat, server, me string) *model {
 	m.voice.state = c.Voice()
 	m.mention = regexp.MustCompile(`(?i)(?:^|[\s\p{Z}({\[,:])@` + regexp.QuoteMeta(me) + `(?:$|[^\p{L}\p{N}_@.-]|[@.](?:$|[^\p{L}\p{N}]))`)
 	e := c.Initial
+	m.roles, m.restrictions = e.Roles, e.ReadOnly
 	for _, ch := range c.Channels {
-		m.add(ch.ID, "#"+ch.Name, false)
+		m.add(ch.ID, "#"+ch.Name, false).mirror = ch.Mumble
 	}
 	for _, dm := range e.Directs {
 		m.add(dm.Channel, "@"+dm.Peer.Name, true).peerID = dm.Peer.ID
@@ -233,6 +239,12 @@ func (m *model) receive(e session.Event) tea.Cmd {
 	}
 	r := m.rooms[e.Channel]
 	switch e.Type {
+	case "channels":
+		return m.updateChannels(e)
+	case "roles":
+		m.roles = e.Roles
+	case "read-only":
+		m.restrictions = e.ReadOnly
 	case "follows":
 		m.setFollows(e.Follows)
 	case "thread":
@@ -388,18 +400,7 @@ func (m *model) receive(e session.Event) tea.Cmd {
 			}
 		}
 	case "error":
-		m.notice = "Request refused"
-		m.waiting = nil
-		for _, r := range m.rooms {
-			if e.Nonce != "" && r.pending == e.Nonce {
-				r.uncertain = false
-				r.pending = ""
-				m.notice = "Send refused · draft kept"
-			}
-			if e.Nonce == "" {
-				r.loading = false
-			}
-		}
+		m.refused(e)
 	case "ready":
 		return m.interrupt(session.ErrRefresh)
 	}
@@ -424,6 +425,26 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case fileResult:
 		m.finishFile(v)
+	case *historyTimeout:
+		m.historyExpired(v)
+	case *sendTimeout:
+		if r := m.rooms[v.channel]; r != nil && r.sendAttempt == v && r.pending == v.nonce {
+			r.uncertain = true
+			if m.active == r && m.mode == compose {
+				m.mode = browse
+			}
+		}
+	case dmTimeout:
+		if v.peer == m.waiting {
+			m.waiting = nil
+			m.notice = "DM request timed out · try again"
+		}
+	case *searchTimeout:
+		if f := &m.find; f.pending && f.attempt == v && f.query == v.query {
+			f.pending = false
+			f.changes = nil
+			f.status = "Search timed out · Enter retries"
+		}
 	case tokenTimeout:
 		if m.file == v.prompt && v.prompt.waiting {
 			m.closeFile()
@@ -516,8 +537,7 @@ func (m *model) open(r *room, focus mode) tea.Cmd {
 	if r.loaded || r.loading {
 		return nil
 	}
-	r.loading = true
-	return m.write(func(c *session.Chat, ctx context.Context) error { return c.History(ctx, r.id) })
+	return m.loadHistory(r, 0)
 }
 
 func (m *model) send(r *room) tea.Cmd {
@@ -532,16 +552,23 @@ func (m *model) send(r *room) tea.Cmd {
 	if (strings.TrimSpace(r.draft) == "" && len(r.files) == 0) || r.pending != "" {
 		return nil
 	}
-	r.pending = rand.Text()
-	r.sentAt = time.Now()
 	return m.transmit(r)
 }
 
 func (m *model) transmit(r *room) tea.Cmd {
+	if m.readOnly(r) {
+		m.notice = "Read-only channel · draft kept"
+		return nil
+	}
+	if r.pending == "" {
+		r.pending = rand.Text()
+		r.sentAt = time.Now()
+	}
 	nonce, text, reply, files := r.pending, r.draft, r.reply, slices.Clone(r.files)
 	r.uncertain = false
 	m.notice = "Sending…"
-	return m.write(func(c *session.Chat, ctx context.Context) error {
+	r.sendAttempt = &sendTimeout{r.id, nonce}
+	return tea.Batch(m.write(func(c *session.Chat, ctx context.Context) error {
 		return c.SendFiles(ctx, r.id, reply, text, nonce, files)
-	})
+	}), deadline(r.sendAttempt))
 }

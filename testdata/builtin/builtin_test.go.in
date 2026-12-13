@@ -237,7 +237,7 @@ func runSession(t *testing.T, lobby bool) {
 	// change history while the terminal is disconnected.
 	check(bob.Send(ctx, channel, 0, "remove me", "remove"))
 	removed := event(bob, "message", "remove").Message
-	check(bob.Edit(ctx, original.ID, "updated"))
+	check(bob.Edit(ctx, original.ID, "updated", "edit1"))
 	if edit := event(bob, "message-edited", ""); edit.Message.ID != original.ID || edit.Message.Text != "updated" || edit.Message.Edited == 0 {
 		t.Fatal("missing edit")
 	}
@@ -324,7 +324,7 @@ func runSession(t *testing.T, lobby bool) {
 	if snapshot := event(again, "history", ""); len(snapshot.Messages) != 1 || len(snapshot.Messages[0].Reactions) != 1 {
 		t.Fatal("missing historical reaction")
 	}
-	check(again.Edit(ctx, sent.ID, "direct revised"))
+	check(again.Edit(ctx, sent.ID, "direct revised", "edit2"))
 	for _, peer := range []*session.Chat{bob, again} {
 		edit := event(peer, "message-edited", "").Message
 		if edit.ID != sent.ID || edit.Text != "direct revised" || edit.Edited == 0 || len(edit.Reactions) != 1 {
@@ -554,7 +554,21 @@ func runSession(t *testing.T, lobby bool) {
 	if len(channels) != 1 || channels[0].ID != channel || channels[0].Mumble == 0 {
 		t.Fatal("missing text mirror")
 	}
+	// a connected reader receives a filtered snapshot on the same socket.
+	observer := open(current)
+	defer observer.Close()
+	check(b.srv.SetReadOnlyChannel(admin.ID(), channels[0].Mumble, true, nil))
+	if rules := event(observer, "read-only", "").ReadOnly; len(rules) != 1 || rules[0].Channel != channels[0].Mumble {
+		t.Fatal("missing live posting restriction")
+	}
 	check(b.srv.SetPrivate(admin.ID(), channels[0].Mumble, true, nil))
+	update := event(observer, "channels", "")
+	if len(update.Channels) != 0 || len(update.Threads) != 0 {
+		t.Fatal("revoked content in live snapshot")
+	}
+	event(observer, "private", "")
+	event(observer, "read-only", "")
+	check(observer.Close())
 	restricted := open(current)
 	defer restricted.Close()
 	if len(restricted.Initial.Threads) != 0 {
@@ -579,6 +593,32 @@ func runSession(t *testing.T, lobby bool) {
 			t.Fatal("revoked history still accessible")
 		}
 		if e.Type == "error" {
+			break
+		}
+	}
+	// edit errors carry both the request id and target, even without a send nonce.
+	check(restricted.Edit(ctx, original.ID, "denied", "denied-edit"))
+	for {
+		e, err := restricted.Next(ctx)
+		check(err)
+		if e.Type == "error" {
+			if e.Refusal.RequestID != "denied-edit" || e.Refusal.EditMessage != original.ID {
+				t.Fatal("missing edit correlation")
+			}
+			break
+		}
+	}
+	// exhaust the disposable connection's burst to check the real rate envelope.
+	for range 20 {
+		check(restricted.MarkRead(ctx, channel, original.ID))
+	}
+	for {
+		e, err := restricted.Next(ctx)
+		check(err)
+		if e.Type == "error" && e.Refusal.About == "rate" {
+			if e.Refusal.Request != "mark-read" || e.Nonce != "" || e.Refusal.Reason == "" {
+				t.Fatal("incorrect rate refusal")
+			}
 			break
 		}
 	}

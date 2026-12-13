@@ -40,6 +40,10 @@ func fileLabel(u session.Upload) string {
 func (m *model) startFile(upload bool) {
 	p := &filePrompt{}
 	if upload {
+		if m.readOnly(m.active) {
+			m.notice = "Read-only channel"
+			return
+		}
 		if m.chat.Initial.UploadMax <= 0 || m.chat.Initial.MaxUploads <= 0 {
 			m.notice = "Uploads unavailable"
 			return
@@ -120,8 +124,13 @@ func (m *model) fileKey(key, text string) tea.Cmd {
 		if len(p.message.Uploads) > 0 {
 			return m.transfer("")
 		}
+		if m.readOnly(m.active) {
+			m.notice = "Read-only channel"
+			return nil
+		}
 		p.stopSearch()
 		p.waiting = true
+		p.status = ""
 		return tea.Batch(m.write((*session.Chat).RequestUpload), tea.Tick(10*time.Second, func(time.Time) tea.Msg { return tokenTimeout{p} }))
 	default:
 		if clean(text) != text || strings.Contains(text, "\n") || key == "ctrl+j" || key == "alt+enter" {
@@ -151,9 +160,6 @@ func (m *model) fileEvent(e session.Event) tea.Cmd {
 		if e.Type == "upload-token" && e.Token != "" {
 			p.waiting = false
 			return m.transfer(e.Token)
-		}
-		if e.Type == "error" && e.Nonce == "" {
-			m.closeFile()
 		}
 	}
 	if id := p.message.ID; id != 0 && ((e.Type == "message-edited" && e.Message.ID == id) || ((e.Type == "message-deleted" || e.Type == "messages-deleted") && (e.ID == id || slices.Contains(e.IDs, id)))) {
@@ -221,7 +227,9 @@ func (m *model) fileFooter(w int) (string, string) {
 			hint += " · " + p.status
 		}
 	}
-	if p.waiting || p.cancel != nil {
+	if p.waiting && p.status != "" {
+		hint = p.status
+	} else if p.waiting || p.cancel != nil {
 		hint = "Transferring… · Esc cancel"
 	} else if m.notice != "" {
 		hint = m.notice

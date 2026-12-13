@@ -14,6 +14,7 @@ import (
 )
 
 type messageFinder struct {
+	attempt       *searchTimeout
 	open, pending bool
 	query, status string
 	results       []session.Message
@@ -47,7 +48,8 @@ func (m *model) findKey(key, text string) tea.Cmd {
 		}
 		f.pending = true
 		f.status = "Searching…"
-		return m.write(func(c *session.Chat, ctx context.Context) error { return c.Search(ctx, query) })
+		f.attempt = &searchTimeout{query: query}
+		return tea.Batch(m.write(func(c *session.Chat, ctx context.Context) error { return c.Search(ctx, query) }), deadline(f.attempt))
 	case "up", "down", "ctrl+n", "ctrl+p":
 		if len(f.results) == 0 {
 			return nil
@@ -125,13 +127,7 @@ func (m *model) findJump(fetch bool) tea.Cmd {
 	if r.loading {
 		return nil
 	}
-	r.loading = true
-	return m.write(func(c *session.Chat, ctx context.Context) error {
-		if before != 0 {
-			return c.Older(ctx, hit.Channel, before)
-		}
-		return c.History(ctx, hit.Channel)
-	})
+	return m.loadHistory(r, before)
 }
 
 func (m *model) findEvent(e session.Event) tea.Cmd {
@@ -150,7 +146,15 @@ func (m *model) findEvent(e session.Event) tea.Cmd {
 			}
 		}
 		f.pending = false
-		f.results = slices.Clone(e.Messages[:min(25, len(e.Messages))])
+		f.results = nil
+		for _, hit := range e.Messages {
+			if m.rooms[hit.Channel] != nil {
+				f.results = append(f.results, hit)
+				if len(f.results) == 25 {
+					break
+				}
+			}
+		}
 		f.status = ""
 		for _, change := range f.changes {
 			f.apply(change)
@@ -158,12 +162,6 @@ func (m *model) findEvent(e session.Event) tea.Cmd {
 		f.changes = nil
 		if len(f.results) == 0 {
 			f.status = "No matches"
-		}
-	case "error":
-		if e.Nonce == "" && (f.pending || f.jump != 0) {
-			f.pending, f.jump = false, 0
-			f.changes = nil
-			f.status = "Request refused · Enter retries"
 		}
 	case "history":
 		if f.jump != 0 && f.results[f.index].Channel == e.Channel {

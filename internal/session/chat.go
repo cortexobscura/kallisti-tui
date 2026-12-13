@@ -18,8 +18,9 @@ var (
 )
 
 type Channel struct {
-	ID   int64
-	Name string
+	Mumble uint32
+	ID     int64
+	Name   string
 }
 
 type Peer struct {
@@ -70,6 +71,9 @@ type Message struct {
 }
 
 type Event struct {
+	Roles                     Roles
+	ReadOnly                  []Restriction
+	Refusal                   Refusal `json:"-"`
 	Token                     string
 	UploadMax                 int64
 	MaxUploads                int
@@ -182,10 +186,12 @@ func decodeEvent(data []byte) (Event, error) {
 		return Event{}, errors.New("invalid chat event")
 	}
 	switch header.Type {
-	case "resync", "channels", "private", "roles", "read-only":
+	case "channels", "private", "roles", "read-only":
+		return decodeAccess(header.Type, data)
+	case "resync":
 		return Event{}, ErrRefresh
 	case "error":
-		return Event{Type: "error", Nonce: header.Nonce}, nil
+		return decodeRefusal(data, header.Nonce), nil
 	case "member":
 		var m struct {
 			Peer
@@ -323,8 +329,8 @@ func (c *Chat) React(ctx context.Context, id int64, emoji string, on bool) error
 	return c.write(ctx, map[string]any{"type": "react", "message": id, "emoji": emoji, "on": on})
 }
 
-func (c *Chat) Edit(ctx context.Context, id int64, text string) error {
-	return c.write(ctx, map[string]any{"type": "edit-message", "message": id, "text": text})
+func (c *Chat) Edit(ctx context.Context, id int64, text, requestID string) error {
+	return c.write(ctx, map[string]any{"type": "edit-message", "message": id, "text": text, "requestId": requestID})
 }
 
 func (c *Chat) Delete(ctx context.Context, id int64) error {

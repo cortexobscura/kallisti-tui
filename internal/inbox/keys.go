@@ -229,7 +229,7 @@ func (m *model) choose(key, text string) tea.Cmd {
 		id := e.peer.ID
 		m.waiting = &id
 		m.notice = "Opening DM…"
-		return m.write(func(c *session.Chat, ctx context.Context) error { return c.Direct(ctx, id) })
+		return tea.Batch(m.write(func(c *session.Chat, ctx context.Context) error { return c.Direct(ctx, id) }), deadline(dmTimeout{&id}))
 	default:
 		if m.mode == search {
 			if key == "backspace" {
@@ -338,6 +338,5 @@ func (m *model) older(r *room) tea.Cmd {
 		return nil
 	}
 	before := r.messages[0].ID
-	r.loading = true
-	return m.write(func(c *session.Chat, ctx context.Context) error { return c.Older(ctx, r.id, before) })
+	return m.loadHistory(r, before)
 }
