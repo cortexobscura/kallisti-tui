@@ -123,16 +123,16 @@ func openWithContext(ctx *malgo.AllocatedContext, input, output string) (*Engine
 	return e, nil
 }
 
-func (e *Engine) Capture() (<-chan []byte, error) {
+func (e *Engine) Capture(options CaptureOptions) (<-chan Frame, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.ctx == nil {
 		return nil, errors.New("audio closed")
 	}
 	if e.mic != nil {
-		return e.mic.packets, nil
+		return nil, errors.New("capture already active")
 	}
-	mic, err := newMicrophone()
+	mic, err := newMicrophone(options)
 	if err != nil {
 		return nil, err
 	}
@@ -178,4 +178,10 @@ func (e *Engine) Close() {
 
 func (e *Engine) Silence() {
 	e.mix.reset(false)
+}
+
+func (e *Engine) Transmitting() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.mic != nil && e.mic.active.Load()
 }

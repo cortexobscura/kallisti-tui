@@ -132,6 +132,11 @@ func (m *model) voiceKey(key string) tea.Cmd {
 		}
 		return nil
 	}
+	switch key {
+	case "a", "n", "[", "]":
+		v.adjustCapture(key)
+		return nil
+	}
 	if v.engine == nil {
 		switch key {
 		case "i", "o":
@@ -171,10 +176,61 @@ func (m *model) voiceKey(key string) tea.Cmd {
 	return nil
 }
 
+func (v *voice) threshold() int {
+	if v.capture.ThresholdDB == 0 {
+		return audio.DefaultThresholdDB
+	}
+	return v.capture.ThresholdDB
+}
+
+func (v *voice) adjustCapture(key string) {
+	if v.mic != nil {
+		v.message = "Mute first to change microphone settings"
+		return
+	}
+	v.message = ""
+	switch key {
+	case "a":
+		v.capture.Continuous = !v.capture.Continuous
+	case "n":
+		if !v.capture.Noise && !audio.NoiseAvailable() {
+			v.message = "RNNoise unavailable · install librnnoise"
+			return
+		}
+		v.capture.Noise = !v.capture.Noise
+	case "[", "]":
+		if v.capture.Continuous {
+			v.message = "Press a to enable voice detection"
+			return
+		}
+		step := 5
+		if key == "[" {
+			step = -5
+		}
+		v.capture.ThresholdDB = max(-70, min(-20, v.threshold()+step))
+	}
+}
+
+func (v *voice) captureLabel() string {
+	mode := fmt.Sprintf("VAD %d dB [/] threshold", v.threshold())
+	if v.capture.Continuous {
+		mode = "continuous"
+	}
+	noise := "off"
+	if v.capture.Noise {
+		noise = "on"
+	}
+	return " a " + mode + " · n RNNoise " + noise
+}
+
 func (v *voice) status() string {
 	self := v.self()
 	if v.mic != nil {
-		return "MIC LIVE · Ctrl+G mute · " + oneLine(v.state.Rooms[v.room])
+		state := "listening"
+		if v.engine.Transmitting() {
+			state = "sending"
+		}
+		return "MIC LIVE · " + state + " · Ctrl+G mute · " + oneLine(v.state.Rooms[v.room])
 	}
 	if v.pending != nil {
 		if !v.pending.muted && !v.cancelUnmute {
@@ -213,6 +269,12 @@ func (m *model) voicePanel(w, h int) string {
 		} else {
 			lines[2] = fit(line, w)
 		}
+	}
+	if count > 1 {
+		lines = append(lines, fit(v.captureLabel(), w))
+		count--
+	} else {
+		lines[1] = fit(v.captureLabel(), w)
 	}
 	start := max(0, min(pos-count/2, len(rows)-count))
 	for i := range count {

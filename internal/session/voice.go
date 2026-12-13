@@ -164,7 +164,7 @@ func (c *Chat) configureVoice(ctx context.Context, room *uint32, muted, deaf boo
 	return c.writeVoice(ctx, userState, number(number(body, 9, muteFlag), 10, deafFlag))
 }
 
-func (c *Chat) SendRoomAudio(ctx context.Context, room uint32, sequence uint64, opus []byte) error {
+func (c *Chat) SendRoomAudio(ctx context.Context, room uint32, sequence uint64, opus []byte, end bool) error {
 	c.voiceMu.RLock()
 	u, ok := c.voice.Users[c.id]
 	lobby := c.voice.Lobby && u.Room == 0
@@ -178,6 +178,9 @@ func (c *Chat) SendRoomAudio(ctx context.Context, room uint32, sequence uint64, 
 	body := number([]byte{0}, 1, 0)
 	body = number(body, 4, sequence)
 	body = protowire.AppendBytes(protowire.AppendTag(body, 5, protowire.BytesType), opus)
+	if end {
+		body = number(body, 16, 1)
+	}
 	return c.writeVoice(ctx, udpTunnel, body)
 }
 

@@ -12,18 +12,22 @@ import (
 )
 
 type testSound struct {
+	capture                             audio.CaptureOptions
+	sending                             bool
 	last                                uint64
 	ends                                int
 	starts, stops, plays, gain, flushes int
 	closed, fail                        bool
 }
 
-func (s *testSound) Capture() (<-chan []byte, error) {
+func (s *testSound) Transmitting() bool { return s.sending }
+func (s *testSound) Capture(options audio.CaptureOptions) (<-chan audio.Frame, error) {
+	s.capture = options
 	s.starts++
 	if s.fail {
 		return nil, errors.New("no input")
 	}
-	return make(chan []byte), nil
+	return make(chan audio.Frame), nil
 }
 func (s *testSound) StopCapture() { s.stops++ }
 func (s *testSound) Play(_ uint32, sequence uint64, _ []byte, gain int) {
@@ -210,5 +214,45 @@ func TestVoiceFailsClosed(t *testing.T) {
 				t.Fatal("text disabled")
 			}
 		})
+	}
+}
+
+func TestCaptureControls(t *testing.T) {
+	m, s := voiceFixture(t)
+	if !strings.Contains(m.render(), "VAD -45 dB") {
+		t.Fatal(m.render())
+	}
+	key(m, "[")
+	if m.voice.threshold() != -50 {
+		t.Fatal("threshold")
+	}
+	for range 15 {
+		key(m, "]")
+	}
+	if m.voice.threshold() != -20 {
+		t.Fatal("threshold limit")
+	}
+	key(m, "a")
+	m.joinVoice(s, 1)
+	ack(m, 1, true, false)
+	key(m, "m")
+	key(m, "a")
+	ack(m, 1, false, false)
+	if !s.capture.Continuous || s.capture.ThresholdDB != -20 {
+		t.Fatal(s.capture)
+	}
+	key(m, "n")
+	key(m, "a")
+	if m.voice.capture != s.capture || !strings.Contains(m.render(), "Mute first") {
+		t.Fatal("changed live settings")
+	}
+	s.sending = true
+	key(m, "esc")
+	if !strings.Contains(m.render(), "MIC LIVE · sending") {
+		t.Fatal(m.render())
+	}
+	key(m, "ctrl+g")
+	if strings.Contains(m.render(), "MIC LIVE") {
+		t.Fatal("still live")
 	}
 }

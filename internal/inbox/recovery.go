@@ -86,6 +86,7 @@ func (m *model) interrupt(reason error) tea.Cmd {
 	m.mode = list
 	m.query = ""
 	m.index = 0
+	m.command = ""
 	m.help = false
 	m.notice = ""
 	if old != nil {

@@ -39,6 +39,11 @@ func (m *model) key(key, text string) tea.Cmd {
 	if key == "ctrl+c" {
 		return tea.Quit
 	}
+	if m.command != "" || key == "/" {
+		if handled, cmd := m.slash(key); handled {
+			return cmd
+		}
+	}
 	if m.chat == nil {
 		if key == "q" {
 			return tea.Quit
