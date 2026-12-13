@@ -69,6 +69,8 @@ type draft struct {
 }
 
 func (m *model) interrupt(reason error) tea.Cmd {
+	m.voice.close()
+	m.voice = voice{}
 	old := m.chat
 	if m.detach != nil {
 		m.detach()
@@ -139,6 +141,7 @@ func (m *model) restore(v connected) tea.Cmd {
 		return m.reconnect()
 	}
 	next := newModel(m.ctx, v.chat, m.server, m.me)
+	m.voice = next.voice
 	m.chat = v.chat
 	m.detach = v.detach
 	m.rooms = next.rooms
