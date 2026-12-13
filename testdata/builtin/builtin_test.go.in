@@ -6,6 +6,8 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -14,6 +16,8 @@ import (
 	"kallisti.chat/server/internal/bridge"
 	"kallisti.chat/server/internal/certs"
 	"kallisti.chat/server/internal/config"
+	"kallisti.chat/server/internal/filelink"
+	"kallisti.chat/server/internal/files"
 	"kallisti.chat/server/internal/mumbled"
 	"kallisti.chat/server/internal/password"
 	"kallisti.chat/server/internal/push"
@@ -87,6 +91,21 @@ func runSession(t *testing.T, lobby bool) {
 	defer bridgeServer.Close()
 	accounts.Revoke = bridgeServer.Revoke
 	mux := http.NewServeMux()
+	hub.UploadMax = 1 << 20
+	media := &files.Handler{
+		Store: db, Dir: t.TempDir(), MaxBytes: hub.UploadMax, QuotaBytes: 4 << 20,
+		Now: time.Now, Redeem: hub.RedeemUploadToken, AuthorizeRead: privateRoomMedia(accounts, hub, b.srv),
+	}
+	if lobby {
+		// require the signed query to survive the round trip even in a public channel.
+		secret, err := db.Secret("file_links")
+		check(err)
+		hub.FileLinks = &filelink.Signer{Key: secret, Now: time.Now}
+		media.FileLinks = hub.FileLinks
+		media.AuthorizeRead = func(*http.Request, store.Upload) bool { return false }
+	}
+	mux.Handle("/api/upload", media)
+	mux.Handle("/files/", media)
 	mux.Handle("/ws", bridgeServer)
 	mux.Handle("/api/", accounts)
 	srv := httptest.NewTLSServer(mux)
@@ -418,6 +437,44 @@ func runSession(t *testing.T, lobby bool) {
 	if len(notes) != 0 {
 		t.Fatal("unexpected push while online")
 	}
+	// upload from the resumed client and download the file-only post as bob.
+	if only.Initial.UploadMax != hub.UploadMax || only.Initial.MaxUploads != store.MaxUploads {
+		t.Fatal("missing upload limits")
+	}
+	dir := t.TempDir()
+	src := filepath.Join(dir, "résumé + notes.txt")
+	payload := []byte("attachment from alice\n")
+	check(os.WriteFile(src, payload, 0600))
+	check(only.RequestUpload(ctx))
+	grant := event(only, "upload-token", "")
+	upload, err := only.Upload(ctx, grant.Token, src)
+	check(err)
+	if upload.Key == "" || upload.Name != filepath.Base(src) || upload.Size != int64(len(payload)) {
+		t.Fatal("wrong upload metadata")
+	}
+	check(only.SendFiles(ctx, channel, 0, "", "attachment", []session.Upload{upload}))
+	posted := event(only, "message", "attachment").Message
+	received := event(bob, "message", "").Message
+	if posted.ID == 0 || received.ID != posted.ID || received.Channel != channel || received.Text != "" || len(received.Uploads) != 1 {
+		t.Fatal("file-only message not delivered")
+	}
+	file := received.Uploads[0]
+	if file.Name != upload.Name || file.Size != upload.Size || file.Type == "" || file.URL == "" {
+		t.Fatal("wrong live attachment")
+	}
+	dst := filepath.Join(dir, "download")
+	check(bob.Download(ctx, file, dst))
+	downloaded, err := os.ReadFile(dst)
+	check(err)
+	if !bytes.Equal(downloaded, payload) {
+		t.Fatal("downloaded bytes differ")
+	}
+	check(only.History(ctx, channel))
+	messages := event(only, "history", "").Messages
+	if len(messages) == 0 || messages[len(messages)-1].ID != posted.ID || len(messages[len(messages)-1].Uploads) != 1 || messages[len(messages)-1].Uploads[0].Name != file.Name {
+		t.Fatal("attachment missing from history")
+	}
+
 	// switch from the independent wire peer to two production clients,
 	// then transfer alice's active session to a second device.
 	other := open(solo)
@@ -485,6 +542,12 @@ func runSession(t *testing.T, lobby bool) {
 	for _, ch := range restricted.Channels {
 		if ch.ID == channel {
 			t.Fatal("revoked channel still listed")
+		}
+	}
+	if !lobby {
+		// an unsigned link must lose access with its channel.
+		if err := restricted.Download(ctx, file, filepath.Join(dir, "denied")); err == nil {
+			t.Fatal("attachment accessible after channel access revoked")
 		}
 	}
 	check(restricted.History(ctx, channel))
