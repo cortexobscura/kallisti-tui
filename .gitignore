@@ -4,3 +4,4 @@
 .env.*
 *.test
 coverage.out
+/site/node_modules/

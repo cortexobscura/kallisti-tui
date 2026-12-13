@@ -162,3 +162,11 @@ Playback requires mpv on the TUI host, including over SSH. Video requires a disp
 The pinned and nightly fixtures send text, PNG, WAV and WebM together in a file-only message between two users, compare the saved bytes and check history. One variant requires signed links. The other verifies loss of access to unsigned media after channel permissions change.
 
 The headless playback test passes the WAV and WebM samples to mpv with null audio and video outputs. It checks the player command and decoding when mpv is installed. Use the [attachment walkthrough](README.md#try-all-four-attachment-types) to verify audible sound, visible video and the return to chat on the intended host.
+
+## Browser demo
+
+The demo shares the inbox model, editing, rendering and picture decoder with the native client. The JavaScript target substitutes offline session and attachment methods at compile time. A synchronous adapter feeds fictional history, acknowledges sends in memory and simulates voice state. It never runs returned Bubble Tea commands. This keeps file operations, session credentials, microphone access and external players out of the interaction loop. Demo history is bounded per room and disappears on reset or reload.
+
+The page loads the Go runtime from the same toolchain as the module. xterm.js translates focused input and renders ANSI frames. Resize events update terminal geometry. Static sample text and setup instructions remain available when WebAssembly fails. Relative assets support a project Pages path. Browser tests intercept requests at that path and check both interactive and failed-load behavior without contacting a Kallisti server.
+
+The build copies an explicit list of assets into the Pages artifact. Only the manual deployment job on main receives Pages and OIDC write permissions. PR jobs have read-only repository access.

@@ -271,3 +271,11 @@ KALLISTI_REV="$(git -C "$KALLISTI_SRC" rev-parse FETCH_HEAD)" make integration
 ```
 
 To reproduce a failure, check out the TUI revision in the summary and substitute the full upstream commit SHA for the value of `KALLISTI_REV`. Fetch that commit if the clone is shallow. Run `make integration` with `KALLISTI_REV` unset for the pinned baseline. Check the first failed step and test output. A missing test or a change to upstream test helpers can break the fixture even when clients still connect.
+
+## Interactive browser demo
+
+The [Pages site](site/index.html) runs a local Go WebAssembly session in xterm.js. Pick Chat and type a message, try Search with `music`, or choose Media to see the terminal picture viewer. Voice simulates joining and muting without accessing audio devices. Reset discards the session. The demo uses fictional data and never signs in to a server.
+
+With Go, Make, Node.js 24 and npm installed, run `make site` to build the static files in `dist/site`. Serve that directory over HTTP to try the site locally. Opening the HTML directly from disk blocks the module fetch. Run `make site-test` with `CHROMIUM` set to a Chrome or Chromium executable (default `/usr/bin/chromium`) for WASM tests and desktop and narrow-screen browser checks.
+
+Pull requests build and test the site. For publication, select **GitHub Actions** in the repository’s **Settings → Pages**, then run the **Pages** workflow manually on `main`. Only that run can deploy the static artifact.
