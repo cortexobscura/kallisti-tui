@@ -18,6 +18,8 @@ mkdir "$tmp/server/probe"
 cp internal/session/*.go "$tmp/server/probe/"
 cp testdata/builtin/peer.go.in "$tmp/server/probe/peer.go"
 cp testdata/builtin/builtin_test.go.in "$tmp/server/cmd/server/tui_test.go"
+mkdir -p "$tmp/server/cmd/server/testdata/tui-media"
+cp testdata/builtin/media/* "$tmp/server/cmd/server/testdata/tui-media/"
 cd "$tmp/server"
 unset MUMBLED_SUPERUSER_PASSWORD
 export GOWORK=off

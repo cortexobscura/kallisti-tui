@@ -153,4 +153,10 @@ An explicit path submission requests a one-use `upload-token` over the current s
 
 A transfer prompt owns its cancellation context. Dismissing it or losing the session invalidates late completions. Never derive a destination from a server filename. Accept only same-origin `/files/` paths, preserve signed query parameters and refuse redirects. Stream into a private temporary file in the chosen directory. Verify the byte count and link the completed file into place without replacing any existing entry. Transport errors omit tokens and signed URLs.
 
-The pinned and nightly fixtures send a file-only message between two users, compare the saved bytes and check history. One variant requires signed links. The other verifies loss of access to unsigned media after channel permissions change.
+History **o** selects a file without fetching it. **Enter** starts a cancellable read through the same authenticated, size-checked path as save. The viewer identity guards against late results. **Esc** closes the viewer and **s** switches to save with the selection intact. Neither changes the room draft.
+
+Text previews accept up to 256 KiB of UTF-8 without NUL bytes and strip terminal controls before wrapping. JPEG, PNG and first-frame GIF previews check dimensions before decoding (16 MiB, 16 million pixels, 16,384 per axis). Sampled half-block rows fit the terminal, with luminance shading in plain mode.
+
+Playback requires mpv on the TUI host, including over SSH. Video requires a display. Download at most 256 MiB into a private temporary file unlinked before the first write. Rewind and pass it as standard input via `fd://0`. A fixed MIME table selects the demuxer. Disable configuration, scripts, external references and automatic companion files. No attachment name, URL or bearer token enters the command line. This still runs a native decoder with the user's privileges. Missing capabilities and unsupported formats leave save available.
+
+The pinned and nightly fixtures send text, PNG, WAV and WebM together in a file-only message between two users, compare the saved bytes and check history. One variant requires signed links. The other verifies loss of access to unsigned media after channel permissions change.

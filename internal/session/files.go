@@ -101,22 +101,44 @@ func (c *Chat) Upload(ctx context.Context, token, filename string) (Upload, erro
 	return u, nil
 }
 
-func (c *Chat) Download(ctx context.Context, u Upload, filename string) error {
+// ReadAttachment streams a validated same-origin attachment to a caller-owned writer.
+func (c *Chat) ReadAttachment(ctx context.Context, u Upload, dst io.Writer) error {
 	link, err := url.ParseRequestURI(u.URL)
 	if err != nil || link.IsAbs() || link.Host != "" || !strings.HasPrefix(link.Path, "/files/") || link.Path != path.Clean(link.Path) || strings.Contains(link.Path, "\\") || u.Size <= 0 {
 		return errors.New("invalid attachment link or size")
 	}
-	root, name, err := localFile(filename)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = root.Close() }()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.account.origin+u.URL, nil)
 	if err != nil {
 		return errors.New("invalid download request")
 	}
 	req.Header.Set("Authorization", "Bearer "+c.account.token)
 	req.Header.Set("Accept-Encoding", "identity")
+	resp, err := c.transfer(req)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.ContentLength >= 0 && resp.ContentLength != u.Size {
+		return errors.New("unexpected attachment size")
+	}
+	// require EOF at exactly the advertised length even on chunked responses.
+	n, err := io.Copy(dst, io.LimitReader(resp.Body, u.Size))
+	var extra [1]byte
+	if err != nil || n != u.Size {
+		return errors.New("incomplete download")
+	}
+	if _, err := io.ReadFull(resp.Body, extra[:]); err != io.EOF {
+		return errors.New("unexpected attachment data")
+	}
+	return nil
+}
+
+func (c *Chat) Download(ctx context.Context, u Upload, filename string) error {
+	root, name, err := localFile(filename)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
 	if _, err := root.Lstat(name); !errors.Is(err, os.ErrNotExist) {
 		return errors.New("file exists or unavailable · choose another path")
 	}
@@ -127,22 +149,8 @@ func (c *Chat) Download(ctx context.Context, u Upload, filename string) error {
 		return errors.New("cannot create destination file")
 	}
 	defer func() { _ = f.Close(); _ = root.Remove(tmp) }()
-	resp, err := c.transfer(req)
-	if err != nil {
+	if err := c.ReadAttachment(ctx, u, f); err != nil {
 		return err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.ContentLength >= 0 && resp.ContentLength != u.Size {
-		return errors.New("unexpected attachment size")
-	}
-	// require EOF at exactly the advertised length even on chunked responses.
-	n, err := io.Copy(f, io.LimitReader(resp.Body, u.Size))
-	var extra [1]byte
-	if err != nil || n != u.Size {
-		return errors.New("incomplete download")
-	}
-	if _, err := io.ReadFull(resp.Body, extra[:]); err != io.EOF {
-		return errors.New("unexpected attachment data")
 	}
 	if f.Close() != nil {
 		return errors.New("cannot finish download")
