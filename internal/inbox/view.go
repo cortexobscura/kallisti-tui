@@ -275,6 +275,9 @@ func (m *model) screen() string {
 		if n := len(r.messages) - r.selected - 1; n > 0 {
 			title += fmt.Sprintf("  ↓%d", n)
 		}
+		if status == "" {
+			status = r.sendFeedback(time.Now())
+		}
 		hint = "i write  r reply  t thread  + react  e edit  x delete  m read  Ctrl+F find  ? keys"
 		if m.mode != compose && status == "" && r.more {
 			status = "↑ at top for earlier history"

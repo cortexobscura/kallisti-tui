@@ -130,7 +130,7 @@ Type **`/quit`** and press **Enter** to exit from the inbox, history, composer, 
 
 Opening a channel or DM focuses the composer. You can type while history loads. If history is still loading, press Enter again once it arrives to send. After sending, wait for confirmation before typing the next message. Esc switches to history and a second Esc returns to the inbox. Reconnected conversations open in history mode for review.
 
-Use a terminal with bracketed paste for multiline input. The composer shows line breaks as `↵` and waits for Enter to send. The server limit is 2,000 characters. A send stays pending until acknowledged. A refused send keeps its draft. Drafts stay in memory until you exit or lose access to their conversation.
+Use a terminal with bracketed paste for multiline input. The composer shows line breaks as `↵` and waits for Enter to send. The server limit is 2,000 characters. A send stays pending until acknowledged. A refused send keeps the text, attachments and reply in that room. Known restrictions explain why posting failed. If slow mode applies, wait for the countdown to disappear, then press Enter to retry. Nothing sends automatically. Other rooms and threads have independent waits. Drafts stay in memory until you exit or lose access to their conversation.
 
 The sidebar appears at 82 columns. In narrower panes use Esc for the inbox and Ctrl+K to switch. Set `NO_COLOR=1` for plain text.
 

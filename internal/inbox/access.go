@@ -31,7 +31,7 @@ func (m *model) updateChannels(e session.Event) tea.Cmd {
 		visible[ch.ID] = true
 	}
 	for _, ch := range e.Channels {
-		m.add(ch.ID, "#"+ch.Name, false).mirror = ch.Mumble
+		m.setChannel(ch)
 	}
 	// the snapshot includes active threads only. archived threads discovered
 	// through history and search still inherit their parent's access.

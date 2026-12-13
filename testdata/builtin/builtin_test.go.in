@@ -557,6 +557,27 @@ func runSession(t *testing.T, lobby bool) {
 	// a connected reader receives a filtered snapshot on the same socket.
 	observer := open(current)
 	defer observer.Close()
+	// a refused send carries the deadline, target and original nonce.
+	check(observer.Send(ctx, channel, 0, "first turn", "turn"))
+	event(observer, "message", "turn")
+	check(admin.Request(ctx, map[string]any{"type": "set-slow-mode", "channel": channel, "seconds": 30}))
+	if list := event(observer, "channels", "").Channels; len(list) != 1 || list[0].SlowMode != 30 {
+		t.Fatal("missing slow mode interval")
+	}
+	check(observer.Send(ctx, channel, 0, "second turn", "wait"))
+	for {
+		e, err := observer.Next(ctx)
+		check(err)
+		if e.Type == "message" && e.Nonce == "wait" {
+			t.Fatal("unexpected second post")
+		}
+		if e.Type == "error" {
+			if e.Nonce != "wait" || e.Channel != channel || e.Refusal.About != "slow-mode" || e.Refusal.Until <= time.Now().UnixMilli() || e.Text != "" {
+				t.Fatal("missing slow mode context or retained echoed draft")
+			}
+			break
+		}
+	}
 	check(b.srv.SetReadOnlyChannel(admin.ID(), channels[0].Mumble, true, nil))
 	if rules := event(observer, "read-only", "").ReadOnly; len(rules) != 1 || rules[0].Channel != channels[0].Mumble {
 		t.Fatal("missing live posting restriction")
