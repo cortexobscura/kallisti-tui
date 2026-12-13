@@ -1,10 +1,33 @@
 # kallisti-tui
 
-A Go terminal client in early development for [Kallisti](https://github.com/kallisti-chat/kallisti). The Go session package supports password login, a short-lived chat connection, channel history, replies and logout. There is no interactive executable yet.
+A Go terminal client in early development for [Kallisti](https://github.com/kallisti-chat/kallisti). The first executable signs in, lists accessible text channels and signs out. It can also reset a password using a one-time administrator link. The interactive inbox is still planned.
 
 **Open a terminal, find who needs an answer, reply as yourself, and get back to work.** The goal is for people who live in a shell to use the TUI as their primary Kallisti client for everyday text and voice conversations.
 
 Voice is a core feature. The first release focuses on text while preserving voice sessions on other devices. General-purpose Mumble client support is out of scope.
+
+## Try the terminal client
+
+Use a trusted interactive terminal, Go 1.27.4 or newer and an existing password account on a built-in Kallisti server. Replace the example origin with your server. Over SSH, allocate a terminal with `ssh -t`.
+
+```sh
+make build
+./bin/kallisti-tui login https://chat.example.org
+```
+
+Check the displayed server before entering your account name and hidden password. The client connects briefly with mute and deafen enabled, prints the available channels and revokes this login on exit. Server policy can restore an old voice channel before mute takes effect. While connected, this session may pause mobile push. Account and channel names can remain in terminal scrollback.
+
+### Recover an existing account
+
+**Recovery changes the password and ends all existing sessions.** Request a fresh recovery link from your server administrator. Run the command with the server origin alone.
+
+```sh
+./bin/kallisti-tui recover https://chat.example.org
+```
+
+Paste the full link into the hidden prompt, then enter the new password twice (8–256 characters). The link must match the exact server origin. Successful recovery logs out the replacement session without opening chat. Use `login` to reconnect. If a request times out, try signing in with the new password before asking for another link. If logout is unconfirmed, review active sessions on the server.
+
+The client keeps credentials in memory. Never pass a password or recovery link on the command line. Press Ctrl+C at a prompt to cancel. Signup, guest accounts, federated sign-in and QR pairing are outside this version.
 
 ## What a session should feel like
 

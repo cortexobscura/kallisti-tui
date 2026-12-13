@@ -4,7 +4,7 @@ Source review against [Kallisti c52d1c8](https://github.com/kallisti-chat/kallis
 
 ## Product scope
 
-Terminal users should be able to sign in, catch up, reply and join voice without keeping a browser open. QR pairing is a convenient first experiment. Before calling the TUI a standalone daily client, prove a sign-in path for someone with no other active session.
+Terminal users should be able to sign in, catch up, reply and join voice without keeping a browser open. An existing password account can sign in without another active device. QR pairing is a future convenience.
 
 Target Kallisti servers. Implement the Mumble protocol features Kallisti needs. Standalone Mumble server compatibility is out of scope.
 
@@ -20,7 +20,7 @@ The [Agent API](https://github.com/kallisti-chat/kallisti/blob/c52d1c80e15e38c6c
 
 Use the same session path as the app. Start with the built-in server. An external Murmur deployment has different session replacement behavior and needs separate qualification.
 
-1. Test [QR login](https://github.com/kallisti-chat/kallisti/blob/c52d1c80e15e38c6c28e8d96c4356aef4c663026/server/internal/auth/qr.go) on a trusted terminal. Display a short-lived request for approval on an already signed-in device. Keep the owner secret separate from the QR payload. Test refusal, expiry and session revocation. Evaluate password login for people without a second device.
+1. For future pairing, test [QR login](https://github.com/kallisti-chat/kallisti/blob/c52d1c80e15e38c6c28e8d96c4356aef4c663026/server/internal/auth/qr.go) on a trusted terminal. Display a short-lived request for approval on an already signed-in device. Keep the owner secret separate from the QR payload. Test refusal, expiry and session revocation.
 2. Follow the [desktop account flow](https://github.com/kallisti-chat/kallisti/blob/c52d1c80e15e38c6c28e8d96c4356aef4c663026/apps/web/src/lib/accounts.ts) and [session subprotocol](https://github.com/kallisti-chat/kallisti/blob/c52d1c80e15e38c6c28e8d96c4356aef4c663026/server/internal/auth/auth.go). Use verified HTTPS and WSS to the same origin. Keep credentials in memory and out of arguments, URLs, logs and error dumps. Treat WebSocket negotiation headers as sensitive.
 3. Mirror the [web connection](https://github.com/kallisti-chat/kallisti/blob/c52d1c80e15e38c6c28e8d96c4356aef4c663026/apps/web/src/lib/connection.svelte.ts) on /ws. Binary Mumble handshake, state and pings share the socket with JSON [chat events](https://github.com/kallisti-chat/kallisti/blob/c52d1c80e15e38c6c28e8d96c4356aef4c663026/server/internal/sidecar/hub.go). Wait for chat ready before requesting history. A plain Mumble text client would miss the persistent chat protocol.
 
@@ -59,3 +59,11 @@ The issue #2 fixture runs the real built-in server, account service, WebSocket b
 The server chooses channel membership before the client receives ServerSync. Self-mute and self-deafen cannot prevent membership or guarantee invisible admission. A guaranteed text-only first login needs upstream support. Treat voice-enabled roots as an explicit presence decision during onboarding. Offer disconnect to restore offline push eligibility when this is the last session.
 
 This is a bounded protocol experiment. It opens no audio devices and tests packet delivery only. It does not test a phone, a push provider, an external Murmur server or long-running operation. The client still needs keepalives, recovery from resync, durable read tracking and a user-facing disconnect control. Reload history after startup because messages can arrive while waiting for mute confirmation.
+
+## Standalone authentication
+
+The terminal uses `POST /api/login` and requests a native session token. Password entry and recovery use hidden terminal prompts. The client validates the HTTPS origin before prompting, refuses redirects and discards server error bodies. It attempts logout with a separate timeout even when opening chat fails. A killed process or failed logout may leave a server session alive.
+
+[Upstream challenges](https://github.com/kallisti-chat/kallisti/blob/c52d1c80e15e38c6c28e8d96c4356aef4c663026/server/internal/auth/challenge.go) apply to new accounts and guests. The integration fixture enables the hard signup challenge and exercises existing accounts. A rate limit ends the attempt without automatic retries.
+
+A recovery link must match the selected origin and `/recover#` followed by a 32-character URL-safe token. Only the token and new password enter the JSON body sent to `/api/recover`. The fixture checks that an open socket is revoked, the link cannot be reused, the old password fails and the replacement password opens a fresh chat session. No recovery request is retried automatically.
