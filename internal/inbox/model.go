@@ -1,0 +1,413 @@
+package inbox
+
+import (
+	"cmp"
+	"context"
+	"crypto/rand"
+	"errors"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/cortexobscura/kallisti-tui/internal/session"
+)
+
+type room struct {
+	id                    int64
+	name                  string
+	direct                bool
+	read, latest          int64
+	mentions              int
+	messages              []session.Message
+	selected, offset      int
+	loaded, loading, more bool
+	draft                 string
+	cursor                int
+	reply                 int64
+	pending               string
+}
+
+type entry struct {
+	room *room
+	peer session.Peer
+}
+
+func (e entry) label() string {
+	if e.room != nil {
+		return e.room.name
+	}
+	return "@" + e.peer.Name
+}
+
+type mode int
+
+const (
+	list mode = iota
+	browse
+	compose
+	search
+)
+
+type model struct {
+	ctx                  context.Context
+	chat                 *session.Chat
+	server, me           string
+	mention              *regexp.Regexp
+	rooms                map[int64]*room
+	members              map[uint32]session.Peer
+	active               *room
+	waiting              *uint32
+	mode                 mode
+	query, notice        string
+	index, width, height int
+	help, plain          bool
+	failed               error
+}
+
+func newModel(ctx context.Context, c *session.Chat, server, me string) *model {
+	m := &model{ctx: ctx, chat: c, server: server, me: me, rooms: map[int64]*room{}, members: map[uint32]session.Peer{}, width: 80, height: 24}
+	m.mention = regexp.MustCompile(`(?i)(?:^|[\s\p{Z}({\[,:])@` + regexp.QuoteMeta(me) + `(?:$|[^\p{L}\p{N}_@.-]|[@.](?:$|[^\p{L}\p{N}]))`)
+	e := c.Initial
+	for _, ch := range c.Channels {
+		m.add(ch.ID, "#"+ch.Name, false)
+	}
+	for _, dm := range e.Directs {
+		m.add(dm.Channel, "@"+dm.Peer.Name, true)
+	}
+	for _, p := range e.Members {
+		m.members[p.ID] = p
+	}
+	for id, r := range m.rooms {
+		r.read = e.Reads[id]
+	}
+	for _, s := range e.Summary {
+		if r := m.rooms[s.Channel]; r != nil {
+			r.latest = s.Latest
+			r.mentions = s.Mentions
+		}
+	}
+	return m
+}
+
+func (m *model) add(id int64, name string, direct bool) *room {
+	r := m.rooms[id]
+	if r == nil {
+		r = &room{id: id, direct: direct}
+		m.rooms[id] = r
+	}
+	r.name = name
+	return r
+}
+
+func (r *room) priority() int {
+	switch {
+	case r.mentions > 0 || (r.direct && r.latest > r.read):
+		return 0
+	case r.latest > r.read:
+		return 1
+	case r.direct:
+		return 2
+	default:
+		return 3
+	}
+}
+
+func (m *model) entries() []entry {
+	var items []entry
+	known := map[string]bool{}
+	match := func(name string) bool { return strings.Contains(strings.ToLower(name), strings.ToLower(m.query)) }
+	for _, r := range m.rooms {
+		known[r.name] = true
+		if match(r.name) {
+			items = append(items, entry{room: r})
+		}
+	}
+	if m.mode == search {
+		for _, p := range m.members {
+			if !known["@"+p.Name] && !strings.EqualFold(p.Name, m.me) && match("@"+p.Name) {
+				items = append(items, entry{peer: p})
+			}
+		}
+	}
+	slices.SortFunc(items, func(a, b entry) int {
+		rank := func(e entry) int {
+			if e.room == nil {
+				return 4
+			}
+			return e.room.priority()
+		}
+		if diff := rank(a) - rank(b); diff != 0 {
+			return diff
+		}
+		return strings.Compare(a.label(), b.label())
+	})
+	return items
+}
+
+func (r *room) current() session.Message {
+	if len(r.messages) == 0 {
+		return session.Message{}
+	}
+	return r.messages[r.selected]
+}
+
+func (r *room) merge(batch []session.Message) {
+	anchor := r.current().ID
+	byID := make(map[int64]session.Message, len(r.messages)+len(batch))
+	for _, msg := range batch {
+		byID[msg.ID] = msg
+	}
+	for _, msg := range r.messages {
+		byID[msg.ID] = msg
+	}
+	r.messages = r.messages[:0]
+	for _, msg := range byID {
+		r.messages = append(r.messages, msg)
+	}
+	slices.SortFunc(r.messages, func(a, b session.Message) int { return cmp.Compare(a.ID, b.ID) })
+	for i, msg := range r.messages {
+		if msg.ID == anchor {
+			r.selected = i
+		}
+		r.latest = max(r.latest, msg.ID)
+	}
+}
+
+func (m *model) pinged(r *room, msg session.Message) bool {
+	return !strings.EqualFold(msg.Author, m.me) && (r.direct || msg.MentionAll == "everyone" || msg.MentionAll == "here" || m.mention.MatchString(msg.Text) || (!msg.NoPing && msg.Reply != nil && strings.EqualFold(msg.Reply.Author, m.me)))
+}
+
+func (m *model) recount(r *room) {
+	if !r.loaded {
+		return
+	}
+	if !r.more || (len(r.messages) > 0 && r.read >= r.messages[0].ID) {
+		r.mentions = 0
+		for _, msg := range r.messages {
+			if msg.ID > r.read && m.pinged(r, msg) {
+				r.mentions++
+			}
+		}
+	}
+}
+
+func (m *model) receive(e session.Event) tea.Cmd {
+	r := m.rooms[e.Channel]
+	switch e.Type {
+	case "dm":
+		r = m.add(e.Channel, "@"+e.Peer.Name, true)
+		if m.waiting != nil && *m.waiting == e.Peer.ID {
+			m.waiting = nil
+			return m.open(r)
+		}
+	case "member":
+		if e.Gone {
+			delete(m.members, e.Peer.ID)
+		} else {
+			m.members[e.Peer.ID] = e.Peer
+		}
+	case "history":
+		if r == nil {
+			return nil
+		}
+		first := !r.loaded
+		r.merge(e.Messages)
+		r.loading = false
+		r.loaded = true
+		r.more = e.More
+		if first {
+			r.selected = max(0, len(r.messages)-1)
+			for i, msg := range r.messages {
+				if msg.ID > r.read {
+					r.selected = i
+					break
+				}
+			}
+		}
+	case "read":
+		if r == nil || (!e.Back && e.ReadID < r.read) {
+			return nil
+		}
+		r.read = e.ReadID
+		if r.read >= r.latest {
+			r.mentions = 0
+		} else {
+			m.recount(r)
+		}
+	case "message":
+		msg := e.Message
+		r = m.rooms[msg.Channel]
+		if r == nil {
+			return nil
+		}
+		if msg.ID > r.latest {
+			if m.pinged(r, msg) && msg.ID > r.read {
+				r.mentions++
+			}
+			if strings.EqualFold(msg.Author, m.me) && !msg.Bot && r.latest <= r.read {
+				r.read = msg.ID
+			}
+			r.latest = msg.ID
+		}
+		if r.loaded || r.loading {
+			if len(r.messages) == 0 || msg.ID > r.messages[len(r.messages)-1].ID {
+				r.messages = append(r.messages, msg)
+			} else {
+				r.merge([]session.Message{msg})
+			}
+		}
+		if e.Nonce != "" && e.Nonce == r.pending {
+			r.pending = ""
+			r.draft = ""
+			r.cursor = 0
+			r.reply = 0
+			if r == m.active {
+				m.notice = "Sent"
+				r.selected = max(len(r.messages)-1, 0)
+				r.offset = 0
+			}
+		}
+	case "message-edited":
+		if r = m.rooms[e.Message.Channel]; r != nil {
+			for i, msg := range r.messages {
+				if msg.ID == e.Message.ID {
+					r.messages[i] = e.Message
+				}
+				if msg.Reply != nil && msg.Reply.ID == e.Message.ID {
+					r.messages[i].Reply.Text = e.Message.Text
+				}
+			}
+			m.recount(r)
+		}
+	case "message-deleted", "messages-deleted":
+		if r == nil {
+			return nil
+		}
+		ids := map[int64]bool{e.ID: true}
+		for _, id := range e.IDs {
+			ids[id] = true
+		}
+		anchor := r.current().ID
+		r.messages = slices.DeleteFunc(r.messages, func(msg session.Message) bool { return ids[msg.ID] })
+		r.selected = min(r.selected, max(0, len(r.messages)-1))
+		for i, msg := range r.messages {
+			if msg.ID == anchor {
+				r.selected = i
+			}
+			if msg.Reply != nil && ids[msg.Reply.ID] {
+				r.messages[i].Reply = nil
+			}
+		}
+		if ids[r.latest] && r.loaded {
+			r.latest = r.read
+			if len(r.messages) > 0 {
+				r.latest = r.messages[len(r.messages)-1].ID
+			}
+		}
+		m.recount(r)
+		if ids[r.reply] && r.reply != 0 {
+			r.reply = 0
+			m.notice = "Reply target deleted"
+			if m.active == r {
+				m.mode = browse
+			}
+		}
+	case "error":
+		m.notice = "Request refused"
+		m.waiting = nil
+		for _, r := range m.rooms {
+			if e.Nonce != "" && r.pending == e.Nonce {
+				r.pending = ""
+				m.notice = "Send refused · draft kept"
+			}
+			r.loading = false
+		}
+	case "ready":
+		return m.stop(errors.New("channel state changed, sign in again"))
+	}
+	return nil
+}
+
+type tick struct{}
+type failure struct{ err error }
+
+func (m *model) stop(err error) tea.Cmd { m.failed = err; return tea.Quit }
+func (m *model) read() tea.Msg {
+	e, err := m.chat.Next(m.ctx)
+	if err != nil {
+		return failure{err}
+	}
+	return e
+}
+func timer() tea.Cmd           { return tea.Tick(10*time.Second, func(time.Time) tea.Msg { return tick{} }) }
+func (m *model) Init() tea.Cmd { return tea.Batch(m.read, timer()) }
+func (m *model) write(f func(context.Context) error) tea.Cmd {
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(m.ctx, 5*time.Second)
+		defer cancel()
+		if err := f(ctx); err != nil {
+			return failure{err}
+		}
+		return nil
+	}
+}
+func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch v := msg.(type) {
+	case failure:
+		return m, m.stop(v.err)
+	case tick:
+		return m, tea.Batch(timer(), m.write(m.chat.Ping))
+	case session.Event:
+		// keep enter pointed at the highlighted conversation when badges reorder.
+		var focus entry
+		if m.mode == list || m.mode == search {
+			items := m.entries()
+			if m.index < len(items) {
+				focus = items[m.index]
+			}
+		}
+		cmd := m.receive(v)
+		if focus != (entry{}) && (m.mode == list || m.mode == search) {
+			items := m.entries()
+			m.index = max(0, min(m.index, len(items)-1))
+			if i := slices.Index(items, focus); i >= 0 {
+				m.index = i
+			}
+		}
+		return m, tea.Batch(cmd, m.read)
+	case tea.WindowSizeMsg:
+		m.width = v.Width
+		m.height = v.Height
+	case tea.PasteMsg:
+		return m, m.key("", v.Content)
+	case tea.KeyPressMsg:
+		return m, m.key(v.String(), v.Text)
+	}
+	return m, nil
+}
+
+func (m *model) open(r *room) tea.Cmd {
+	m.active = r
+	m.mode = browse
+	m.query = ""
+	m.notice = ""
+	m.index = 0
+	if r.loaded || r.loading {
+		return nil
+	}
+	r.loading = true
+	return m.write(func(ctx context.Context) error { return m.chat.History(ctx, r.id) })
+}
+
+func (m *model) send(r *room) tea.Cmd {
+	if strings.TrimSpace(r.draft) == "" || r.pending != "" {
+		return nil
+	}
+	nonce, text, reply := rand.Text(), r.draft, r.reply
+	r.pending = nonce
+	m.mode = browse
+	m.notice = "Sending…"
+	return m.write(func(ctx context.Context) error { return m.chat.Send(ctx, r.id, reply, text, nonce) })
+}

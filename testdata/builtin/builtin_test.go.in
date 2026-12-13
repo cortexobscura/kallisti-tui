@@ -116,6 +116,9 @@ func runSession(t *testing.T, lobby bool) {
 		for {
 			e, err := c.Next(ctx)
 			check(err)
+			if e.Type == "error" {
+				t.Fatalf("request rejected while awaiting %s", kind)
+			}
 			if e.Type == kind && e.Nonce == nonce {
 				return e
 			}
@@ -169,10 +172,26 @@ func runSession(t *testing.T, lobby bool) {
 	if _, ok := b.srv.UserChannel(text.ID()); ok {
 		t.Fatal("second session took voice")
 	}
+	check(text.Ping(ctx))
+	var mentioned bool
+	for _, summary := range text.Initial.Summary {
+		if summary.Channel == channel && summary.Latest == original.ID && summary.Mentions == 1 {
+			mentioned = true
+		}
+	}
+	if !mentioned {
+		t.Fatal("missing unread mention")
+	}
 	check(text.History(ctx, channel))
 	history := event(text, "history", "")
 	if len(history.Messages) != 1 || history.Messages[0].ID != original.ID || original.ID == 0 {
 		t.Fatal("history mismatch")
+	}
+	check(text.MarkRead(ctx, channel, original.ID))
+	for _, reader := range []*session.Chat{text, voice} {
+		if mark := event(reader, "read", ""); mark.Channel != channel || mark.ReadID != original.ID {
+			t.Fatal("read position did not sync")
+		}
 	}
 	check(text.Send(ctx, channel, original.ID, "hi bob", "reply"))
 	reply := event(text, "message", "reply").Message
@@ -183,6 +202,7 @@ func runSession(t *testing.T, lobby bool) {
 	voice.Speak(ctx, t, 2)
 	bob.Hear(ctx, t, voice.ID(), 2)
 	check(text.Close())
+	wait(func() bool { return !b.srv.MayRead(text.ID(), 0) })
 	again := open(account)
 	defer again.Close()
 	if _, ok := b.srv.UserChannel(again.ID()); ok || !inVoice(voice) {
@@ -195,8 +215,40 @@ func runSession(t *testing.T, lobby bool) {
 	if len(got) != 2 || got[1].ID != reply.ID {
 		t.Fatal("reconnected history mismatch")
 	}
+	if again.Initial.Reads[channel] < original.ID {
+		t.Fatal("read position not restored")
+	}
+	check(again.Older(ctx, channel, reply.ID))
+	page := event(again, "history", "")
+	if len(page.Messages) != 1 || page.Messages[0].ID != original.ID {
+		t.Fatal("history cursor ignored")
+	}
+	var bobID uint32
+	for _, member := range again.Initial.Members {
+		if member.Name == "bob" {
+			bobID = member.ID
+		}
+	}
+	if bobID == 0 {
+		t.Fatal("missing member")
+	}
+	check(again.Direct(ctx, bobID))
+	dm := event(again, "dm", "")
+	if dm.Channel == 0 || dm.Peer.Name != "bob" {
+		t.Fatal("wrong direct chat")
+	}
+	check(again.Send(ctx, dm.Channel, 0, "direct message", "dm-post"))
+	sent := event(again, "message", "dm-post").Message
+	if peer := event(bob, "dm", ""); peer.Channel != dm.Channel || peer.Peer.Name != "alice" {
+		t.Fatal("wrong direct peer")
+	}
+	if received := event(bob, "message", "").Message; received.ID != sent.ID || received.Text != "direct message" || received.Channel != dm.Channel {
+		t.Fatal("wrong direct message")
+	}
 	check(account.Logout(ctx))
 	revoked(again)
+	// wait for the server to remove the text session before disconnecting voice.
+	wait(func() bool { return !b.srv.MayRead(again.ID(), 0) })
 	voice.Speak(ctx, t, 4)
 	bob.Hear(ctx, t, voice.ID(), 4)
 	check(voice.Close())
@@ -219,6 +271,9 @@ func runSession(t *testing.T, lobby bool) {
 	want := general
 	if lobby {
 		want = 0
+	}
+	if len(only.Initial.Directs) != 1 || only.Initial.Directs[0].Channel != dm.Channel || only.Initial.Directs[0].Peer.ID != bobID {
+		t.Fatal("directs missing after login")
 	}
 	if ch, ok := b.srv.UserChannel(only.ID()); !ok || ch != want {
 		t.Fatalf("admitted to channel %d, expected %d", ch, want)

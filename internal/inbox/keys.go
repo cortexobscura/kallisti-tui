@@ -1,0 +1,210 @@
+package inbox
+
+import (
+	"context"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/rivo/uniseg"
+)
+
+func clean(text string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '\n' {
+			return r
+		}
+		if r == '\t' {
+			return ' '
+		}
+		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) {
+			return -1
+		}
+		return r
+	}, strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n"))
+}
+
+func left(s string) int {
+	g := uniseg.NewGraphemes(s)
+	pos := 0
+	for g.Next() {
+		pos, _ = g.Positions()
+	}
+	return pos
+}
+
+func (m *model) key(key, text string) tea.Cmd {
+	if key == "ctrl+c" {
+		return tea.Quit
+	}
+	if m.help {
+		if key != "" {
+			m.help = false
+		}
+		return nil
+	}
+	if key == "ctrl+k" {
+		m.mode = search
+		m.index = 0
+		m.query = ""
+		m.waiting = nil
+		return nil
+	}
+	if m.mode == compose {
+		return m.edit(key, text)
+	}
+	if key == "esc" {
+		m.query = ""
+		m.index = 0
+		m.waiting = nil
+		if m.mode == search && m.active != nil {
+			m.mode = browse
+		} else {
+			m.mode = list
+		}
+		return nil
+	}
+	if m.mode == search || m.mode == list {
+		return m.choose(key, text)
+	}
+	r := m.active
+	m.notice = ""
+	switch key {
+	case "?":
+		m.help = true
+	case "q":
+		return tea.Quit
+	case "j", "down":
+		r.selected = min(r.selected+1, max(0, len(r.messages)-1))
+		r.offset = 0
+	case "k", "up":
+		r.offset = 0
+		if r.selected > 0 {
+			r.selected--
+		} else if r.more && !r.loading && len(r.messages) > 0 {
+			before := r.messages[0].ID
+			r.loading = true
+			return m.write(func(ctx context.Context) error { return m.chat.Older(ctx, r.id, before) })
+		}
+	case "pgdown":
+		r.offset += max(1, m.height-8)
+	case "pgup":
+		r.offset = max(0, r.offset-max(1, m.height-8))
+	case "home":
+		r.selected = 0
+		r.offset = 0
+	case "end":
+		r.selected = max(0, len(r.messages)-1)
+		r.offset = 0
+	case "i", "r", "enter":
+		if !r.loaded || r.pending != "" {
+			return nil
+		}
+		if key == "r" {
+			if r.current().ID == 0 {
+				return nil
+			}
+			r.reply = r.current().ID
+		}
+		m.mode = compose
+	case "m":
+		id := r.current().ID
+		if id > r.read {
+			return m.write(func(ctx context.Context) error { return m.chat.MarkRead(ctx, r.id, id) })
+		}
+	}
+	return nil
+}
+
+func (m *model) choose(key, text string) tea.Cmd {
+	items := m.entries()
+	switch key {
+	case "up", "ctrl+p":
+		m.index--
+	case "down", "ctrl+n":
+		m.index++
+	case "enter":
+		if len(items) == 0 {
+			return nil
+		}
+		e := items[min(m.index, len(items)-1)]
+		if e.room != nil {
+			m.waiting = nil
+			return m.open(e.room)
+		}
+		id := e.peer.ID
+		m.waiting = &id
+		m.notice = "Opening DM…"
+		return m.write(func(ctx context.Context) error { return m.chat.Direct(ctx, id) })
+	default:
+		if m.mode == search {
+			if key == "backspace" {
+				m.query = m.query[:left(m.query)]
+			} else if len(m.query)+len(text) <= 256 {
+				m.query += oneLine(text)
+			}
+			m.index = 0
+		} else {
+			switch key {
+			case "q":
+				return tea.Quit
+			case "?":
+				m.help = true
+			case "j":
+				m.index++
+			case "k":
+				m.index--
+			case "/":
+				m.mode = search
+				m.index = 0
+			}
+		}
+	}
+	m.index = max(0, min(m.index, len(items)-1))
+	return nil
+}
+
+func (m *model) edit(key, text string) tea.Cmd {
+	r := m.active
+	prefix, tail := r.draft[:r.cursor], r.draft[r.cursor:]
+	m.notice = ""
+	switch key {
+	case "esc":
+		m.mode = browse
+	case "enter":
+		return m.send(r)
+	case "ctrl+r":
+		r.reply = 0
+	case "left":
+		r.cursor = left(prefix)
+	case "right":
+		g := uniseg.NewGraphemes(tail)
+		if g.Next() {
+			r.cursor += len(g.Str())
+		}
+	case "home":
+		r.cursor = 0
+	case "end":
+		r.cursor = len(r.draft)
+	case "backspace":
+		r.cursor = left(prefix)
+		r.draft = prefix[:r.cursor] + tail
+	case "ctrl+u":
+		r.draft = ""
+		r.cursor = 0
+		r.reply = 0
+	default:
+		if key == "ctrl+j" || key == "alt+enter" {
+			text = "\n"
+		}
+		text = clean(text)
+		if utf8.RuneCountInString(text)+utf8.RuneCountInString(r.draft) > 2000 {
+			m.notice = "2000 character limit · input skipped"
+			return nil
+		}
+		r.draft = prefix + text + tail
+		r.cursor += len(text)
+	}
+	return nil
+}

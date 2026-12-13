@@ -78,6 +78,7 @@ func TestChatStartup(t *testing.T) {
 				ready := func() { write(websocket.MessageText, []byte(`{"type":"ready","channels":[{"id":1,"name":"test"}]}`)) }
 				if first {
 					ready()
+					write(websocket.MessageText, []byte(`{"type":"read","channel":1,"message":41,"back":true}`))
 				}
 				write(websocket.MessageBinary, silence(8))
 				write(websocket.MessageBinary, silence(7))
@@ -97,11 +98,41 @@ func TestChatStartup(t *testing.T) {
 			if !c.silenceConfirmed || len(c.Channels) != 1 || c.Channels[0].Name != "test" {
 				t.Fatal("incomplete startup")
 			}
+			if first {
+				mark, err := c.Next(ctx)
+				if err != nil || mark.Type != "read" || mark.ReadID != 41 || !mark.Back {
+					t.Fatal("lost startup read event")
+				}
+			}
 			e, err := c.Next(ctx)
 			if err != nil || e.Type != "history" || len(e.Messages) != 1 || e.Messages[0].ID != 42 {
 				t.Fatal("missing history")
 			}
 			<-done
 		})
+	}
+}
+
+func TestInboxEvents(t *testing.T) {
+	for _, kind := range []string{"channels", "private", "roles", "read-only", "resync"} {
+		if _, err := decodeEvent(fmt.Appendf(nil, `{"type":%q}`, kind)); err == nil {
+			t.Errorf("unsafe continuation on %s", kind)
+		}
+	}
+	e, err := decodeEvent([]byte(`{"type":"error","nonce":"local","message":"secret"}`))
+	if err != nil || e.Type != "error" || e.Nonce != "local" || e.Message.Text != "" {
+		t.Fatal("unexpected send rejection")
+	}
+	e, err = decodeEvent([]byte(`{"type":"member","id":12,"name":"alice"}`))
+	if err != nil || e.Peer.ID != 12 || e.Peer.Name != "alice" {
+		t.Fatal("missing member")
+	}
+	e, err = decodeEvent([]byte(`{"type":"messages-deleted","channel":7,"ids":[10,11]}`))
+	if err != nil || e.Channel != 7 || !slices.Equal(e.IDs, []int64{10, 11}) {
+		t.Fatal("missing deletions")
+	}
+	e, err = decodeEvent([]byte(`{"type":"message-edited","message":{"channel":7,"at":123,"reply":{"id":9,"author":"alice","text":"hello"}}}`))
+	if err != nil || e.Message.At != 123 || e.Message.Reply == nil || e.Message.Reply.Text != "hello" {
+		t.Fatal("missing quote")
 	}
 }

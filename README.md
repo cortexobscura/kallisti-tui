@@ -1,6 +1,6 @@
 # kallisti-tui
 
-A Go terminal client in early development for [Kallisti](https://github.com/kallisti-chat/kallisti). The first executable signs in, lists accessible text channels and signs out. It can also reset a password using a one-time administrator link. The interactive inbox is still planned.
+A Go terminal client in early development for [Kallisti](https://github.com/kallisti-chat/kallisti). Use the keyboard to catch up on mentions, browse text channels and direct messages, and reply as yourself. The client also supports standalone password recovery.
 
 **Open a terminal, find who needs an answer, reply as yourself, and get back to work.** The goal is for people who live in a shell to use the TUI as their primary Kallisti client for everyday text and voice conversations.
 
@@ -12,10 +12,10 @@ Use a trusted interactive terminal, Go 1.27.4 or newer and an existing password 
 
 ```sh
 make build
-./bin/kallisti-tui login https://chat.example.org
+./bin/kallisti-tui chat https://chat.example.org
 ```
 
-Check the displayed server before entering your account name and hidden password. The client connects briefly with mute and deafen enabled, prints the available channels and revokes this login on exit. Server policy can restore an old voice channel before mute takes effect. While connected, this session may pause mobile push. Account and channel names can remain in terminal scrollback.
+Check the displayed server before entering your account name and hidden password. Use `chat` for the interactive inbox. For a quick connection check, `./bin/kallisti-tui login https://chat.example.org` lists channels and signs out. Both commands request mute and deafen and attempt to revoke their login on exit. Server policy can restore an old voice channel before mute takes effect. While connected, this session may pause mobile push. Account and channel names can remain in terminal scrollback.
 
 ### Recover an existing account
 
@@ -29,34 +29,33 @@ Paste the full link into the hidden prompt, then enter the new password twice (8
 
 The client keeps credentials in memory. Never pass a password or recovery link on the command line. Press Ctrl+C at a prompt to cancel. Signup, guest accounts, federated sign-in and QR pairing are outside this version.
 
-## What a session should feel like
+## Keyboard inbox
 
-You return to 180 messages across twelve channels. Two people need you. Open the inbox, jump to the first mention with a few lines of context, answer it, then move to the next conversation. The remaining channels stay unread.
+Start with unread direct messages and mentions, followed by other unread conversations. `@N` shows the server’s mention count (every incoming DM counts), `•` marks unread activity and `~` means you have a draft. Opening a conversation leaves the server read mark alone.
 
-```text
-work / #builds                                    online   2 new below
- Inbox          | 09:41  sam   the linux build passed
-  1  @mia       | ---------- first unread ----------------------------
-  1  #builds    | 09:43  sam   @alex can you check freebsd?
-                | 09:44  mia   logs are on the runner
- Channels       |
-    #general    | Reply to sam in #builds · 09:43
-  > #builds     | > checking now_
-    #ops        |
-                | Enter send   Esc keep draft   Ctrl+K switch
-```
+| Where | Key | Action |
+| --- | --- | --- |
+| Inbox or history | ↑ ↓ or k j | Select a conversation or message |
+| Inbox | Enter | Open the selected conversation at the first loaded unread message |
+| Anywhere | Ctrl+K | Filter conversations and registered people by name, then Enter to open a chat or start a DM |
+| History | ↑ at the top | Fetch older messages while keeping the selection in place |
+| History | Home / End | Jump to the first or last loaded message |
+| History | PgUp / PgDn | Scroll within a long message |
+| History | m | Mark through the selected message as read across devices |
+| History | i or r | Resume a draft or reply to the selected message |
+| Composer | Enter / Ctrl+J | Send / insert a newline |
+| Composer | ← → or Home / End | Move within the draft |
+| Composer | Ctrl+R / Ctrl+U | Remove the reply target / clear the draft and reply |
+| Composer | Esc | Keep the draft in this conversation and return to history |
+| History or search | Esc | Go back |
+| Inbox or history | ? / q | Help / sign out |
+| Anywhere | Ctrl+C | Quit and attempt logout |
 
-- **Start in the inbox.** Group unread DMs and mentions by conversation. Keep ordinary unread channels one key away. Use server counts and show a jump to the first unread message when the exact mention is unknown.
-- **Keep your place.** In browse mode use arrows or j/k, r to reply, i to compose, and End to catch up. Incoming messages never pull you out of scrollback. Preserve a draft, reply target and scroll position per conversation in memory.
-- **Make sending deliberate.** Show the server, destination and quoted author while composing. Treat pasted text as a draft, including newlines. Escape returns to browsing. Keep an uncertain send visible until confirmed.
-- **Fit a split pane.** At narrow widths hide the sidebar and use Ctrl+K for channels, people and actions. Show one conversation at a time. Support plain text, no color, readable timestamps and keyboard help. Never rely on color alone.
-- **Leave cleanly.** Provide a disconnect action that retains drafts in memory and stops reconnecting. Explain why staying online can silence push notifications on other devices.
+Use a terminal with bracketed paste for multiline input. The composer shows line breaks as `↵` and waits for Enter to send. The server limit is 2,000 characters. A send stays pending until acknowledged. A refused send keeps its draft. Drafts and scroll positions live in memory **only until exit or connection loss**.
 
-## First release proposal
+The sidebar appears at 82 columns. In narrower panes use Esc for the inbox and Ctrl+K to switch. Set `NO_COLOR=1` for plain text. A dropped connection, resync request or access change ends the session. Reopen `chat` to refresh state. Automatic recovery, attachments, threads and audio controls remain future work.
 
-One built-in Kallisti server, one registered account, channel and DM history, mention counts, replies, synced read positions and recovery from a dropped connection. Render files as labelled references. Add search, reactions and threads after the core session works. Leave voice capture, streaming, moderation and rich previews to existing clients for now.
-
-[Protocol findings and acceptance plan](DESIGN.md) covers the first experiment, including how to avoid disrupting someone already in voice.
+[Protocol findings and acceptance plan](DESIGN.md) covers session behavior and its effect on voice and push.
 
 ## Development
 

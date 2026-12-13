@@ -58,7 +58,7 @@ The issue #2 fixture runs the real built-in server, account service, WebSocket b
 
 The server chooses channel membership before the client receives ServerSync. Self-mute and self-deafen cannot prevent membership or guarantee invisible admission. A guaranteed text-only first login needs upstream support. Treat voice-enabled roots as an explicit presence decision during onboarding. Offer disconnect to restore offline push eligibility when this is the last session.
 
-This is a bounded protocol experiment. It opens no audio devices and tests packet delivery only. It does not test a phone, a push provider, an external Murmur server or long-running operation. The client still needs keepalives, recovery from resync, durable read tracking and a user-facing disconnect control. Reload history after startup because messages can arrive while waiting for mute confirmation.
+This is a bounded protocol experiment. It opens no audio devices and tests packet delivery only. It does not test a phone, a push provider, an external Murmur server or long-running operation. The keyboard inbox now sends keepalives, synchronizes read marks and signs out on quit. Recovery from a dropped connection or resync request remains follow-up work.
 
 ## Standalone authentication
 
@@ -67,3 +67,13 @@ The terminal uses `POST /api/login` and requests a native session token. Passwor
 [Upstream challenges](https://github.com/kallisti-chat/kallisti/blob/c52d1c80e15e38c6c28e8d96c4356aef4c663026/server/internal/auth/challenge.go) apply to new accounts and guests. The integration fixture enables the hard signup challenge and exercises existing accounts. A rate limit ends the attempt without automatic retries.
 
 A recovery link must match the selected origin and `/recover#` followed by a 32-character URL-safe token. Only the token and new password enter the JSON body sent to `/api/recover`. The fixture checks that an open socket is revoked, the link cannot be reused, the old password fails and the replacement password opens a fresh chat session. No recovery request is retried automatically.
+
+## Keyboard inbox
+
+The `chat` command shares the login and logout lifecycle of the one-shot account check. Bubble Tea runs a single update loop with one outstanding socket read. A ten-second timer sends Mumble pings. During startup the session buffers up to 64 events while waiting for chat readiness and mute confirmation.
+
+Room state is keyed by channel ID, including DMs. The initial inbox uses server read marks, mention counts and DM peers. Live replies and mentions update badges. A DM announcement can precede every incoming message, so only a matching user-initiated request changes focus. Marking read is explicit and waits for the server echo. Partial read changes can leave the mention count approximate when older history is unloaded.
+
+History pages merge by message ID and preserve the selected message. Drafts stay attached to their room until a matching send nonce returns. The client never retries an uncertain send automatically. Session exit discards the in-memory cache, including drafts. Longer sessions need bounded history eviction and reconnection handling in #5.
+
+The view removes terminal and bidirectional controls, wraps by display width and uses grapheme boundaries for cursor movement. Bracketed paste is a single input event. The composer displays newlines inline so pasted content cannot act as navigation or send commands.
