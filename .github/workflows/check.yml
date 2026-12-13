@@ -37,9 +37,14 @@ jobs:
         with:
           go-version-file: ${{ matrix.target == 'integration' && 'upstream/server/go.mod' || 'go.mod' }}
           cache: false
-      - name: Install Opus for audio tests
+      - name: Install audio runtimes for tests
         if: matrix.target == 'test'
-        run: sudo apt-get update && sudo apt-get install -y libopus0
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libopus0
+          if apt-cache show librnnoise0 >/dev/null 2>&1; then
+            sudo apt-get install -y librnnoise0
+          fi
       - name: Test text-only build
         if: matrix.target == 'test'
         run: CGO_ENABLED=0 go test ./...

@@ -20,7 +20,7 @@ func requireOpus(t *testing.T) {
 
 func TestRoundTrip(t *testing.T) {
 	requireOpus(t)
-	mic, err := newMicrophone()
+	mic, err := newMicrophone(CaptureOptions{Continuous: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +38,7 @@ func TestRoundTrip(t *testing.T) {
 	if len(mic.packets) != 1 {
 		t.Fatal("expected one packet")
 	}
-	packet := <-mic.packets
+	packet := (<-mic.packets).Opus
 	render := func(volumes ...int) float64 {
 		e := &Engine{}
 		e.mix.streams = make(map[uint32]*stream)
@@ -106,16 +106,16 @@ func TestVirtualDevices(t *testing.T) {
 		t.Fatal("opening playback started capture")
 	}
 	for range 2 {
-		packets, err := e.Capture()
+		packets, err := e.Capture(CaptureOptions{Continuous: true})
 		if err != nil {
 			t.Fatal(err)
 		}
 		select {
 		case packet := <-packets:
-			if len(packet) == 0 {
+			if len(packet.Opus) == 0 {
 				t.Fatal("missing opus data")
 			}
-			e.Play(1, 2, packet, 100)
+			e.Play(1, 2, packet.Opus, 100)
 		case <-time.After(3 * time.Second):
 			t.Fatal("no virtual audio")
 		}
@@ -124,7 +124,7 @@ func TestVirtualDevices(t *testing.T) {
 			t.Fatal("stale capture packet")
 		}
 	}
-	packets, err := e.Capture()
+	packets, err := e.Capture(CaptureOptions{Continuous: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +132,7 @@ func TestVirtualDevices(t *testing.T) {
 	if _, ok := <-packets; ok {
 		t.Fatal("capture continued after close")
 	}
-	if _, err := e.Capture(); err == nil {
+	if _, err := e.Capture(CaptureOptions{Continuous: true}); err == nil {
 		t.Fatal("reopened closed device")
 	}
 }
@@ -224,7 +224,7 @@ func TestPlaybackConcurrentReset(t *testing.T) {
 // actual decoded samples every 10 ms, including the concealed interval.
 func TestContinuousToneUnderJitter(t *testing.T) {
 	requireOpus(t)
-	mic, err := newMicrophone()
+	mic, err := newMicrophone(CaptureOptions{Continuous: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +243,7 @@ func TestContinuousToneUnderJitter(t *testing.T) {
 				binary.NativeEndian.PutUint32(input[i*4:], math.Float32bits(sample))
 			}
 			mic.record(nil, input, frame)
-			packet := <-mic.packets
+			packet := (<-mic.packets).Opus
 			if next != 20 {
 				e.mix.enqueue(1, uint64(next*2), packet, 100, time.UnixMilli(int64(ms)))
 			}

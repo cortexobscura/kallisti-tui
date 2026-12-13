@@ -428,7 +428,7 @@ func expectVoice(t *testing.T, ctx context.Context, c *session.Chat, room uint32
 
 func expectSilent(t *testing.T, ctx context.Context, c *session.Chat) {
 	t.Helper()
-	if err := c.SendRoomAudio(ctx, c.Voice().Users[c.ID()].Room, 1, silence); !errors.Is(err, session.ErrVoiceInactive) {
+	if err := c.SendRoomAudio(ctx, c.Voice().Users[c.ID()].Room, 1, silence, false); !errors.Is(err, session.ErrVoiceInactive) {
 		t.Fatalf("expected inactive voice, got %v", err)
 	}
 }
@@ -451,7 +451,7 @@ func joinVoice(t *testing.T, ctx context.Context, c *session.Chat, room uint32) 
 
 func relayVoice(t *testing.T, ctx context.Context, from, to *session.Chat, seq uint64) {
 	t.Helper()
-	if err := from.SendRoomAudio(ctx, from.Voice().Users[from.ID()].Room, seq, silence); err != nil {
+	if err := from.SendRoomAudio(ctx, from.Voice().Users[from.ID()].Room, seq, silence, true); err != nil {
 		t.Fatal(err)
 	}
 	for {
@@ -460,7 +460,7 @@ func relayVoice(t *testing.T, ctx context.Context, from, to *session.Chat, seq u
 			t.Fatal(err)
 		}
 		if a := e.Audio; a != nil {
-			if a.Sender != from.ID() || a.Sequence != seq || !bytes.Equal(a.Opus, silence) {
+			if !a.End || a.Sender != from.ID() || a.Sequence != seq || !bytes.Equal(a.Opus, silence) {
 				t.Fatalf("unexpected audio packet %+v", a)
 			}
 			return
@@ -485,7 +485,7 @@ func exerciseVoice(t *testing.T, ctx context.Context, alice, other, bob *session
 	expectSilent(t, ctx, alice)
 	// bob's next packet must not reach a deaf listener. observe the next
 	// delivered sequence after unmuting to detect a leaked packet.
-	if err := bob.SendRoomAudio(ctx, room, 260, silence); err != nil {
+	if err := bob.SendRoomAudio(ctx, room, 260, silence, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := bob.SetVoice(ctx, true, false); err != nil {

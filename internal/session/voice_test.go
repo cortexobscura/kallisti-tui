@@ -53,7 +53,7 @@ func TestVoiceDeltas(t *testing.T) {
 func TestBlockedTransmission(t *testing.T) {
 	for _, u := range []VoiceUser{{Muted: true}, {Deaf: true}, {ServerMuted: true}, {ServerDeaf: true}, {Suppressed: true}, {Room: TextOnly}, {Room: 0}} {
 		c := &Chat{id: 1, voice: VoiceState{Users: map[uint32]VoiceUser{1: u}, Lobby: u.Room == 0 && u == (VoiceUser{})}}
-		if !errors.Is(c.SendRoomAudio(t.Context(), u.Room, 5, []byte{1}), ErrVoiceInactive) {
+		if !errors.Is(c.SendRoomAudio(t.Context(), u.Room, 5, []byte{1}, false), ErrVoiceInactive) {
 			t.Errorf("not blocked: %+v", u)
 		}
 	}
@@ -83,7 +83,7 @@ func TestVoiceIsolation(t *testing.T) {
 	}
 
 	c := &Chat{id: 1, voice: VoiceState{Users: map[uint32]VoiceUser{1: {Room: 2}}}}
-	if !errors.Is(c.SendRoomAudio(t.Context(), 3, 5, []byte{1}), ErrVoiceInactive) {
+	if !errors.Is(c.SendRoomAudio(t.Context(), 3, 5, []byte{1}, false), ErrVoiceInactive) {
 		t.Fatal("transmission continued across room move")
 	}
 }

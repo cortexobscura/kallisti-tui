@@ -11,7 +11,8 @@ import (
 )
 
 type sound interface {
-	Capture() (<-chan []byte, error)
+	Capture(audio.CaptureOptions) (<-chan audio.Frame, error)
+	Transmitting() bool
 	StopCapture()
 	Play(uint32, uint64, []byte, int)
 	End(uint32)
@@ -21,6 +22,7 @@ type sound interface {
 }
 
 type voice struct {
+	capture           audio.CaptureOptions
 	state             session.VoiceState
 	panel, confirming bool
 	cancelUnmute      bool
@@ -173,7 +175,7 @@ func (m *model) syncVoice(state session.VoiceState, denied bool) tea.Cmd {
 		v.message = "Server blocked microphone"
 		return m.requestVoice(&voiceRequest{muted: true})
 	}
-	packets, err := v.engine.Capture()
+	packets, err := v.engine.Capture(v.capture)
 	if err != nil {
 		v.message = "Microphone unavailable · listening only"
 		return m.requestVoice(&voiceRequest{muted: true})
@@ -185,6 +187,7 @@ func (m *model) syncVoice(state session.VoiceState, denied bool) tea.Cmd {
 	room, started := v.room, v.started
 	return func() tea.Msg {
 		var seq uint64
+		start := true
 		for {
 			select {
 			case <-ctx.Done():
@@ -197,13 +200,17 @@ func (m *model) syncVoice(state session.VoiceState, denied bool) tea.Cmd {
 					return micStopped{mic}
 				}
 				// mumble counts 10 ms units even for 20 ms opus packets.
-				elapsed := time.Since(started) / (10 * time.Millisecond)
-				if elapsed < 0 {
-					return micStopped{mic}
+				if start {
+					elapsed := time.Since(started) / (10 * time.Millisecond)
+					if elapsed < 0 {
+						return micStopped{mic}
+					}
+					seq = max(seq, uint64(elapsed))
 				}
-				seq = max(seq+2, uint64(elapsed))
 				writeCtx, done := context.WithTimeout(parent, 2*time.Second)
-				err := chat.SendRoomAudio(writeCtx, room, seq, p)
+				err := chat.SendRoomAudio(writeCtx, room, seq, p.Opus, p.End)
+				seq += 2
+				start = p.End
 				done()
 				if err != nil {
 					return micStopped{mic}
