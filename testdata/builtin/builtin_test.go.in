@@ -217,11 +217,11 @@ func runSession(t *testing.T, lobby bool) {
 	// change history while the terminal is disconnected.
 	check(bob.Send(ctx, channel, 0, "remove me", "remove"))
 	removed := event(bob, "message", "remove").Message
-	check(bob.Request(ctx, map[string]any{"type": "edit-message", "message": original.ID, "text": "updated"}))
-	if edit := event(bob, "message-edited", ""); edit.Message.ID != original.ID || edit.Message.Text != "updated" {
+	check(bob.Edit(ctx, original.ID, "updated"))
+	if edit := event(bob, "message-edited", ""); edit.Message.ID != original.ID || edit.Message.Text != "updated" || edit.Message.Edited == 0 {
 		t.Fatal("missing edit")
 	}
-	check(bob.Request(ctx, map[string]any{"type": "delete-message", "message": removed.ID}))
+	check(bob.Delete(ctx, removed.ID))
 	if deleted := event(bob, "message-deleted", ""); deleted.ID != removed.ID {
 		t.Fatal("missing deletion")
 	}
@@ -278,6 +278,58 @@ func runSession(t *testing.T, lobby bool) {
 	}
 	if received := event(bob, "message", "").Message; received.ID != sent.ID || received.Text != "direct message" || received.Channel != dm.Channel {
 		t.Fatal("wrong direct message")
+	}
+	// the second (text-only) session has the same registered id as the first.
+	aliceID := again.AccountID()
+	if aliceID == nil || voice.AccountID() == nil || *voice.AccountID() != *aliceID || sent.AuthorID == nil || *aliceID != *sent.AuthorID || bob.AccountID() == nil || *bob.AccountID() != bobID {
+		t.Fatal("account id mismatch between voice, text and author")
+	}
+	check(bob.React(ctx, sent.ID, "👍", true))
+	for _, peer := range []*session.Chat{bob, again} {
+		update := event(peer, "reactions", "")
+		if update.ID != sent.ID || update.Channel != dm.Channel || len(update.Reactions) != 1 {
+			t.Fatal("wrong live reactions")
+		}
+		reaction := update.Reactions[0]
+		if reaction.Emoji != "👍" || len(reaction.Users) != 1 || reaction.Users[0] != "bob" || len(reaction.IDs) != 1 || reaction.IDs[0] != bobID {
+			t.Fatal("wrong reaction owner")
+		}
+	}
+	check(again.Search(ctx, "direct"))
+	results := event(again, "search-results", "")
+	if results.Text != "direct" || len(results.Messages) != 1 || results.Messages[0].ID != sent.ID {
+		t.Fatal("missing direct search result")
+	}
+	check(again.History(ctx, dm.Channel))
+	if snapshot := event(again, "history", ""); len(snapshot.Messages) != 1 || len(snapshot.Messages[0].Reactions) != 1 {
+		t.Fatal("missing historical reaction")
+	}
+	check(again.Edit(ctx, sent.ID, "direct revised"))
+	for _, peer := range []*session.Chat{bob, again} {
+		edit := event(peer, "message-edited", "").Message
+		if edit.ID != sent.ID || edit.Text != "direct revised" || edit.Edited == 0 || len(edit.Reactions) != 1 {
+			t.Fatal("edit lost reactions")
+		}
+	}
+	check(bob.React(ctx, sent.ID, "👍", false))
+	for _, peer := range []*session.Chat{bob, again} {
+		if update := event(peer, "reactions", ""); update.ID != sent.ID || len(update.Reactions) != 0 {
+			t.Fatal("reaction remained")
+		}
+	}
+	check(bob.Search(ctx, "updated"))
+	if results := event(bob, "search-results", ""); results.Text != "updated" || len(results.Messages) != 1 || results.Messages[0].ID != original.ID || results.Messages[0].Edited == 0 {
+		t.Fatal("missing edited channel result")
+	}
+	check(again.Delete(ctx, reply.ID))
+	for _, peer := range []*session.Chat{bob, again} {
+		if update := event(peer, "message-deleted", ""); update.ID != reply.ID || update.Channel != channel {
+			t.Fatal("channel deletion not synced")
+		}
+	}
+	check(bob.Search(ctx, "hi bob"))
+	if results := event(bob, "search-results", ""); results.Text != "hi bob" || len(results.Messages) != 0 {
+		t.Fatal("deleted message remained searchable")
 	}
 	check(account.Logout(ctx))
 	revoked(again)

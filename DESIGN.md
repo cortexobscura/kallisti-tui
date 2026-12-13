@@ -123,6 +123,14 @@ History pages merge by message ID and preserve the selected message. Drafts stay
 
 The view removes terminal and bidirectional controls, wraps by display width and uses grapheme boundaries for cursor movement. Bracketed paste is a single input event. The composer displays newlines inline so pasted content cannot act as navigation or send commands.
 
+### Message actions and search
+
+Actions capture a message ID and channel. For edit and delete, the TUI compares the verified author ID with the registered account ID from Mumble user state. Zero is a valid account ID. Only legacy messages without an author ID use verified name matching. The UI limits these actions to the user’s own human messages. The server enforces permissions. Edits use a separate text buffer and never supply an attachment removal list. A concurrent text change invalidates an open edit or deletion prompt.
+
+Reactions carry the complete list for one message. The event uses a numeric message ID where the edit event uses an object. Apply live counts to loaded messages and retain updates racing a history request. The client waits up to eight seconds for a matching broadcast and never retries a mutation automatically.
+
+Message search sends an explicit query over the authenticated chat socket. Correlate replies by echoed query and discard stale results. The finder reconciles live changes and clears on disconnect. Search hits can omit reactions. Jumping uses actual history pages to keep the timeline contiguous and preserve the read position. Threads and other rooms missing from the inbox can be previewed without creating local channels.
+
 ## Interrupted sessions
 
 Each asynchronous read and write captures its originating socket. The update loop ignores results from replaced sockets. Network interruptions, 45 seconds without incoming frames, resync requests and permission changes invalidate the current view. The client closes the old socket, clears cached conversations and opens a new connection using the same login. The first five reconnect attempts use exponential delays capped at 16 seconds. A policy close or revoked login stops recovery.

@@ -65,7 +65,11 @@ Start with unread direct messages and mentions, followed by other unread convers
 | Inbox or history | ↑ ↓ or k j | Select a conversation or message |
 | Inbox | / | Search conversations and registered people |
 | Inbox | Enter | Open the conversation and start typing immediately |
-| Anywhere | Ctrl+K | Filter conversations and registered people by name, then Enter to open a chat or start a DM |
+| Inbox, history or composer | Ctrl+K | Filter conversations and registered people by name, then Enter to open a chat or start a DM |
+| Inbox, history or composer | Ctrl+F | Search message text across accessible chats and DMs |
+| History | + | Choose a reaction or type an emoji |
+| History | e | Edit your own message |
+| History | x | Review your own message before deleting it |
 | History | ↑ at the top | Fetch older messages while keeping the selection in place |
 | History | Home / End | Jump to the first or last loaded message |
 | History | PgUp / PgDn | Scroll within a long message |
@@ -89,6 +93,22 @@ Opening a channel or DM focuses the composer. You can type while history loads. 
 Use a terminal with bracketed paste for multiline input. The composer shows line breaks as `↵` and waits for Enter to send. The server limit is 2,000 characters. A send stays pending until acknowledged. A refused send keeps its draft. Drafts stay in memory until you exit or lose access to their conversation.
 
 The sidebar appears at 82 columns. In narrower panes use Esc for the inbox and Ctrl+K to switch. Set `NO_COLOR=1` for plain text. Attachments and threads remain future work.
+
+### Message actions
+
+Press **Esc** from the composer to browse history, then use **j/k** to select a message. Your unsent draft stays in its conversation.
+
+- Press **+** and use the arrows to cycle through existing reactions and common emoji. You can also paste an emoji or type a server emoji such as `:party:`. The prompt shows **Add** or **Remove**. Press **Enter** to apply it. Counts update as people react.
+- Press **e** to edit your own text. **Ctrl+U** clears the edit, **Ctrl+J** adds a line, **Enter** submits and **Esc** cancels. Editing keeps existing attachments. Polls and stickers cannot be edited.
+- Press **x** to review a deletion. Only **y** confirms. **n** or **Esc** cancels. Deleting a message also removes its attachments.
+
+The timeline waits for the server to confirm each change. Dismissing a pending action does not undo the request. If confirmation times out, check the message before trying again.
+
+### Message search
+
+Press **Ctrl+F**, type up to 200 characters and press **Enter**. The server returns up to 25 matches. Use **↑/↓** to select a result and **PgUp/PgDn** to read its preview. **Enter** opens the selected message in history without marking it read. For older matches, each Enter loads one more history page until the message is reached. Results outside the inbox, including threads, are preview-only.
+
+**Ctrl+U** clears the search. **Esc** returns to your previous view. Use **/** in the inbox to find conversations and people by name.
 
 ### Voice
 

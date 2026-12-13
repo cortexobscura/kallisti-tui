@@ -104,6 +104,9 @@ func (m *model) sidebar(w, h int) []string {
 
 func messageLines(msg session.Message, w int) []string {
 	label := time.UnixMilli(msg.At).Local().Format("15:04") + "  " + oneLine(msg.Author)
+	if msg.Edited != 0 {
+		label += " (edited)"
+	}
 	if msg.Bot {
 		label += " [bot]"
 	}
@@ -115,7 +118,15 @@ func messageLines(msg session.Message, w int) []string {
 	if text == "" {
 		text = "[non-text message]"
 	}
-	return append(lines, strings.Split(ansi.Hardwrap(text, w, true), "\n")...)
+	lines = append(lines, strings.Split(ansi.Hardwrap(text, w, true), "\n")...)
+	if len(msg.Reactions) > 0 {
+		var counts []string
+		for _, r := range msg.Reactions {
+			counts = append(counts, fmt.Sprintf("%s %d", oneLine(r.Emoji), len(r.Users)))
+		}
+		lines = append(lines, strings.Split(ansi.Hardwrap(strings.Join(counts, "   "), w, true), "\n")...)
+	}
+	return lines
 }
 
 func (m *model) timeline(w, h int) []string {
@@ -185,7 +196,7 @@ func (m *model) render() string {
 	if m.command == quitCommand {
 		hint = "/quit · Enter quit · Esc cancel"
 	}
-	if !m.help && !m.voice.panel && m.mode == search && m.command != quitCommand {
+	if !m.help && !m.voice.panel && !m.find.open && m.mode == search && m.command != quitCommand {
 		return screen
 	}
 	return screen[:strings.LastIndexByte(screen, '\n')+1] + m.paint(fit(hint, m.width), accent)
@@ -209,14 +220,17 @@ func (m *model) screen() string {
 	if m.voice.panel {
 		return m.voicePanel(w, h)
 	}
+	if m.find.open {
+		return m.findView(w, h)
+	}
 	title := "Inbox"
-	hint := "↑↓ choose   Enter open   Ctrl+K find / DM   ? help   q quit"
+	hint := "↑↓ choose   Enter open   Ctrl+K chats   Ctrl+F messages   ? help   q quit"
 	status := m.notice
 	var rows []string
 	body := h - 4
 	if m.help {
 		title = "Keyboard"
-		rows = []string{" Ctrl+V      Voice / devices", " Ctrl+G      Mute live mic", " ↑↓ or j/k   Move", " Ctrl+K      Find chat / start DM", " Esc         Back / keep draft", " i / r       Write / reply", " Ctrl+R      Remove reply", " Ctrl+U      Clear draft", " Ctrl+J      New line", " Enter       Open / send", " m           Read through selection", " Home / End  First / latest loaded", " ↑ at top    Load earlier history", " PgUp/Dn     Within long messages", " /quit Enter Quit from any view"}
+		rows = []string{" Ctrl+F      Search messages", " +           Toggle reaction", " e / x       Edit / delete own message", " Ctrl+V      Voice / devices", " Ctrl+G      Mute live mic", " ↑↓ or j/k   Move", " Ctrl+K      Find chat / start DM", " Esc         Back / keep draft", " i / r       Write / reply", " Ctrl+R      Remove reply", " Ctrl+U      Clear draft", " Ctrl+J      New line", " Enter       Open / send", " m           Read through selection", " Home / End  First / latest loaded", " ↑ at top    Load earlier history", " PgUp/Dn     Within long messages", " /quit Enter Quit from any view"}
 		hint = "Any key to return"
 	} else if m.mode == list || m.mode == search {
 		if m.mode == search {
@@ -233,7 +247,7 @@ func (m *model) screen() string {
 		if n := len(r.messages) - r.selected - 1; n > 0 {
 			title += fmt.Sprintf("  ↓%d", n)
 		}
-		hint = "i write  r reply  m read  Esc inbox  ? keys"
+		hint = "i write  r reply  + react  e edit  x delete  m read  Ctrl+F find  ? keys"
 		if m.mode != compose && status == "" && r.more {
 			status = "↑ at top for earlier history"
 		}
@@ -273,6 +287,9 @@ func (m *model) screen() string {
 				hint = status
 			}
 			status = "> " + before + "▏" + after
+		}
+		if m.action != nil {
+			status, hint = m.actionFooter(w)
 		}
 		side := 0
 		if w >= 82 {

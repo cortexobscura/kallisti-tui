@@ -11,8 +11,13 @@ const quitCommand = "/quit"
 // only explicit keystrokes can form a command. keep the inbox slash search
 // live and leave existing drafts, arbitrary messages and pasted text alone.
 func (m *model) slash(key string) (bool, tea.Cmd) {
-	overlay := m.chat == nil || m.voice.panel || m.help || m.mode == browse
+	finding := m.find.open && !m.voice.panel
+	editing := m.action != nil && !m.voice.panel && (m.action.key == "e" || m.action.key == "+")
+	overlay := finding || editing || m.chat == nil || m.voice.panel || m.help || m.mode == browse
 	if m.command == "" {
+		if (finding && m.find.query != "") || (editing && m.action.value != "") {
+			return false, nil
+		}
 		if !overlay {
 			switch m.mode {
 			case list:
@@ -57,6 +62,14 @@ func (m *model) slash(key string) (bool, tea.Cmd) {
 			}
 			return true, nil
 		}
+	}
+	if finding || editing {
+		if finding {
+			m.findKey("", prefix)
+		} else {
+			m.actionKey("", prefix)
+		}
+		return prefix == "/" && key == "/", nil
 	}
 	if overlay {
 		// a mistyped command must never toggle the mic or confirm a handoff.

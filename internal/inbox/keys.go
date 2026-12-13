@@ -69,6 +69,17 @@ func (m *model) key(key, text string) tea.Cmd {
 		m.help = false
 		return nil
 	}
+	if m.action != nil {
+		return m.actionKey(key, text)
+	}
+	if m.find.open {
+		return m.findKey(key, text)
+	}
+	if key == "ctrl+f" {
+		m.help = false
+		m.startFind()
+		return nil
+	}
 	if m.help {
 		if key != "" {
 			m.help = false
@@ -106,6 +117,8 @@ func (m *model) key(key, text string) tea.Cmd {
 		m.help = true
 	case "q":
 		return tea.Quit
+	case "e", "x", "+":
+		m.startAction(key)
 	case "R":
 		if r.retryable() {
 			return m.transmit(r)
@@ -217,7 +230,6 @@ func (m *model) edit(key, text string) tea.Cmd {
 		}
 		return nil
 	}
-	prefix, tail := r.draft[:r.cursor], r.draft[r.cursor:]
 	m.notice = ""
 	switch key {
 	case "esc":
@@ -226,35 +238,49 @@ func (m *model) edit(key, text string) tea.Cmd {
 		return m.send(r)
 	case "ctrl+r":
 		r.reply = 0
-	case "left":
-		r.cursor = left(prefix)
-	case "right":
-		g := uniseg.NewGraphemes(tail)
-		if g.Next() {
-			r.cursor += len(g.Str())
-		}
-	case "home":
-		r.cursor = 0
-	case "end":
-		r.cursor = len(r.draft)
-	case "backspace":
-		r.cursor = left(prefix)
-		r.draft = prefix[:r.cursor] + tail
 	case "ctrl+u":
 		r.draft = ""
 		r.cursor = 0
 		r.reply = 0
 	default:
+		var ok bool
+		r.draft, r.cursor, ok = editText(r.draft, r.cursor, key, text)
+		if !ok {
+			m.notice = "2000 character limit · input skipped"
+		}
+	}
+	return nil
+}
+
+func editText(value string, cursor int, key, text string) (string, int, bool) {
+	prefix, tail := value[:cursor], value[cursor:]
+	switch key {
+	case "ctrl+u":
+		return "", 0, true
+	case "left":
+		cursor = left(prefix)
+	case "right":
+		g := uniseg.NewGraphemes(tail)
+		if g.Next() {
+			cursor += len(g.Str())
+		}
+	case "home":
+		cursor = 0
+	case "end":
+		cursor = len(value)
+	case "backspace":
+		cursor = left(prefix)
+		value = prefix[:cursor] + tail
+	default:
 		if key == "ctrl+j" || key == "alt+enter" {
 			text = "\n"
 		}
 		text = clean(text)
-		if utf8.RuneCountInString(text)+utf8.RuneCountInString(r.draft) > 2000 {
-			m.notice = "2000 character limit · input skipped"
-			return nil
+		if utf8.RuneCountInString(text)+utf8.RuneCountInString(value) > 2000 {
+			return value, cursor, false
 		}
-		r.draft = prefix + text + tail
-		r.cursor += len(text)
+		value = prefix + text + tail
+		cursor += len(text)
 	}
-	return nil
+	return value, cursor, true
 }

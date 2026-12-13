@@ -33,6 +33,8 @@ type VoiceState struct {
 }
 
 type VoiceUser struct {
+	account                             uint32
+	registered                          bool
 	Name                                string
 	Room                                uint32
 	Muted, Deaf                         bool
@@ -44,6 +46,17 @@ type AudioPacket struct {
 	Sender   uint32
 	Sequence uint64
 	Opus     []byte
+}
+
+// account ids identify message authors across sessions. zero is a valid id.
+func (c *Chat) AccountID() *uint32 {
+	c.voiceMu.RLock()
+	defer c.voiceMu.RUnlock()
+	u := c.voice.Users[c.id]
+	if !u.registered {
+		return nil
+	}
+	return &u.account
 }
 
 func (c *Chat) Voice() VoiceState {
@@ -97,6 +110,14 @@ func (c *Chat) updateVoice(kind uint16, body []byte) error {
 		u := v.Users[id]
 		if f[3].data != nil {
 			u.Name = string(f[3].data)
+		}
+		if f[4].present {
+			account := f[4].value
+			if account > math.MaxUint32 {
+				return errFrame
+			}
+			u.account = uint32(account)
+			u.registered = true
 		}
 		if f[5].present {
 			room := f[5].value
