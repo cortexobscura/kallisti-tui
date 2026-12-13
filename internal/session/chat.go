@@ -17,28 +17,59 @@ type Channel struct {
 	Name string
 }
 
+type Peer struct {
+	ID   uint32
+	Name string
+}
+
+type Direct struct {
+	Channel int64
+	Peer    Peer
+}
+
+type Summary struct {
+	Channel, Latest int64
+	Mentions        int
+}
+
+type Quote struct {
+	ID           int64
+	Author, Text string
+}
+
 type Message struct {
-	ID, Channel   int64
-	Author, Text  string
-	Verified, Bot bool
-	Reply         *struct{ ID int64 }
+	ID, Channel, At          int64
+	Author, Text, MentionAll string
+	AuthorID                 *uint32
+	Verified, Bot, NoPing    bool
+	Reply                    *Quote
 }
 
 type Event struct {
-	Type, Nonce string
-	Channel     int64
-	Channels    []Channel
-	Messages    []Message
-	Message     Message
+	Type, Nonce      string
+	Channel, ID      int64
+	IDs              []int64
+	Channels         []Channel
+	Messages         []Message
+	Message          Message
+	More, Back, Gone bool
+	ReadID           int64
+	Reads            map[int64]int64
+	Summary          []Summary
+	Directs          []Direct
+	Members          []Peer
+	Peer             Peer
 }
 
-// chat is a short-lived, single-reader session for the protocol experiment.
+// chat has one reader. writes can run alongside it.
 type Chat struct {
 	ws               *websocket.Conn
 	decoder          decoder
 	id               uint32
 	silenceConfirmed bool
 	Channels         []Channel
+	Initial          Event
+	pending          []Event
 }
 
 func (c *Chat) Close() error { return c.ws.CloseNow() }
@@ -75,14 +106,27 @@ func (s *Session) Open(ctx context.Context) (*Chat, error) {
 				_ = c.Close()
 				return nil, errors.New("chat ready before server sync")
 			}
+			c.Initial = ev
 			c.Channels = ev.Channels
 			ready = true
+		} else if ev.Type != "" {
+			if ev.Type == "error" || len(c.pending) >= 64 {
+				_ = c.Close()
+				return nil, errors.New("chat startup failed")
+			}
+			c.pending = append(c.pending, ev)
 		}
 	}
 	return c, nil
 }
 
 func (c *Chat) Next(ctx context.Context) (Event, error) {
+	if len(c.pending) > 0 {
+		e := c.pending[0]
+		c.pending[0] = Event{}
+		c.pending = c.pending[1:]
+		return e, nil
+	}
 	for {
 		ev, err := c.read(ctx)
 		if err != nil || ev.Type != "" {
@@ -103,14 +147,41 @@ func (c *Chat) read(ctx context.Context) (Event, error) {
 		err = c.decoder.feed(data, func(kind uint16, body []byte) error { return c.handleFrame(ctx, kind, body) })
 		return Event{}, err
 	}
-	var header struct{ Type string }
+	return decodeEvent(data)
+}
+
+func decodeEvent(data []byte) (Event, error) {
+	var header struct{ Type, Nonce string }
 	if json.Unmarshal(data, &header) != nil || header.Type == "" {
 		return Event{}, errors.New("invalid chat event")
 	}
 	switch header.Type {
-	case "error", "resync":
-		return Event{}, errors.New("chat request failed or requires resync")
-	case "ready", "message", "history":
+	case "resync", "channels", "private", "roles", "read-only":
+		return Event{}, errors.New("chat access or state changed, reconnect to refresh")
+	case "error":
+		return Event{Type: "error", Nonce: header.Nonce}, nil
+	case "member":
+		var m struct {
+			Peer
+			Gone bool
+		}
+		if json.Unmarshal(data, &m) != nil {
+			return Event{}, errors.New("invalid member event")
+		}
+		if !m.Gone && m.Name == "" {
+			return Event{}, nil
+		}
+		return Event{Type: "member", Peer: m.Peer, Gone: m.Gone}, nil
+	case "read":
+		var mark struct {
+			Channel, Message int64
+			Back             bool
+		}
+		if json.Unmarshal(data, &mark) != nil {
+			return Event{}, errors.New("invalid read event")
+		}
+		return Event{Type: "read", Channel: mark.Channel, ReadID: mark.Message, Back: mark.Back}, nil
+	case "ready", "message", "history", "dm", "message-edited", "message-deleted", "messages-deleted":
 		var ev Event
 		if json.Unmarshal(data, &ev) != nil {
 			return Event{}, errors.New("invalid chat payload")
@@ -171,4 +242,23 @@ func (c *Chat) Send(ctx context.Context, channel, reply int64, text, nonce strin
 		return errors.New("invalid send nonce")
 	}
 	return c.write(ctx, map[string]any{"type": "send", "channel": channel, "reply": reply, "text": text, "nonce": nonce})
+}
+
+func (c *Chat) Older(ctx context.Context, channel, before int64) error {
+	return c.write(ctx, map[string]any{"type": "history", "channel": channel, "before": before})
+}
+
+func (c *Chat) MarkRead(ctx context.Context, channel, message int64) error {
+	return c.write(ctx, map[string]any{"type": "mark-read", "channel": channel, "message": message})
+}
+
+func (c *Chat) Direct(ctx context.Context, user uint32) error {
+	return c.write(ctx, map[string]any{"type": "dm", "user": user})
+}
+
+func (c *Chat) Ping(ctx context.Context) error {
+	if c.ws.Write(ctx, websocket.MessageBinary, frame(3, nil)) != nil {
+		return errors.New("session ping failed")
+	}
+	return nil
 }
