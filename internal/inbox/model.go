@@ -412,6 +412,11 @@ func timer() tea.Cmd           { return tea.Tick(10*time.Second, func(time.Time)
 func (m *model) Init() tea.Cmd { return tea.Batch(m.read(), timer()) }
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch v := msg.(type) {
+	case mediaResult:
+		if m.file != nil && m.file.viewer == v.viewer {
+			m.file.cancel = nil
+			m.file.viewer = &mediaViewer{picture: v.picture, text: v.text, status: v.status}
+		}
 	case fileMatches:
 		if p := m.file; p != nil && p.search != nil && p.search == v.search {
 			p.search = nil

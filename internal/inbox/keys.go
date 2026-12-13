@@ -123,8 +123,11 @@ func (m *model) key(key, text string) tea.Cmd {
 		m.help = true
 	case "q":
 		return tea.Quit
-	case "s":
+	case "o", "s":
 		m.startFile(false)
+		if key == "o" && m.file != nil {
+			m.file.viewer = &mediaViewer{}
+		}
 	case "g":
 		q := r.current().Reply
 		if q == nil || q.ID <= 0 || q.Author == "" {

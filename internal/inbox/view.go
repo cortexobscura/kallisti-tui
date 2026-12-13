@@ -19,6 +19,7 @@ func Run(ctx context.Context, c *session.Chat, server string, account *session.S
 	snapshot := *account
 	m.reopen = snapshot.Open
 	defer func() {
+		m.closeFile()
 		m.voice.close()
 		if m.chat != nil {
 			_ = m.chat.Close()
@@ -249,7 +250,7 @@ func (m *model) screen() string {
 	body := h - 4
 	if m.help {
 		title = "Keyboard"
-		rows = []string{" Ctrl+A / Ctrl+X  Attach / detach last draft file", " s           Save attachment", " t           Open / start thread", " Ctrl+F      Search messages", " +           Toggle reaction", " e / x       Edit / delete own message", " Ctrl+V      Voice / devices", " Ctrl+G      Mute live mic", " ↑↓ or j/k   Move", " Ctrl+K      Find chat / start DM", " Esc         Back / keep draft", " i / r / g   Write / reply / go to quote", " Ctrl+R      Remove reply", " Ctrl+U      Clear draft", " Ctrl+J      New line", " Enter       Open / send", " m           Read through selection", " Home / End  First / latest loaded", " ↑ at top    Load earlier history", " PgUp/Dn     Within long messages", " /quit Enter Quit from any view"}
+		rows = []string{" Ctrl+A / Ctrl+X  Attach / detach last draft file", " o / s       Open / save attachment", " t           Open / start thread", " Ctrl+F      Search messages", " +           Toggle reaction", " e / x       Edit / delete own message", " Ctrl+V      Voice / devices", " Ctrl+G      Mute live mic", " ↑↓ or j/k   Move", " Ctrl+K      Find chat / start DM", " Esc         Back / keep draft", " i / r / g   Write / reply / go to quote", " Ctrl+R      Remove reply", " Ctrl+U      Clear draft", " Ctrl+J      New line", " Enter       Open / send", " m           Read through selection", " Home / End  First / latest loaded", " ↑ at top    Load earlier history", " PgUp/Dn     Within long messages", " /quit Enter Quit from any view"}
 		hint = "Any key to return"
 	} else if m.mode == list || m.mode == search {
 		if m.mode == search {
@@ -348,10 +349,14 @@ func (m *model) screen() string {
 		if m.file != nil {
 			status, hint = m.fileFooter(w)
 		} else if m.mode == browse && m.action == nil && len(r.current().Uploads) > 0 {
-			hint = "s save file · " + hint
+			hint = "o open · s save file · " + hint
 		}
 		if picks := m.pickerLines(w-side, body); len(picks) > 0 {
 			rows = picks
+		}
+		if m.file != nil && m.file.viewer != nil {
+			side = 0
+			title, rows, status, hint = m.viewerView(w, body)
 		}
 		if side > 0 {
 			nav := m.sidebar(side-2, body)

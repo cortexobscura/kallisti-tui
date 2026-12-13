@@ -13,6 +13,7 @@ import (
 )
 
 type filePrompt struct {
+	viewer        *mediaViewer
 	search        *fileSearch
 	matches       []string
 	status        string
@@ -74,6 +75,9 @@ func (m *model) fileKey(key, text string) tea.Cmd {
 		m.closeFile()
 		m.notice = ""
 		return nil
+	}
+	if p.viewer != nil {
+		return m.viewerKey(key)
 	}
 	if p.waiting || p.cancel != nil {
 		return nil

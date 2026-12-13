@@ -78,7 +78,7 @@ Start with unread direct messages and mentions, followed by other unread convers
 | History | m | Mark through the selected message as read across devices |
 | History | i or r | Resume a draft or reply to the selected message |
 | Composer | Ctrl+A / Ctrl+X | Upload a file / remove the last attachment from this draft |
-| History | s | Save an attachment from the selected message |
+| History | o / s | Browse attachments / save directly |
 | Composer | Enter / Ctrl+J | Send / insert a newline |
 | Composer | ← → or Home / End | Move within the draft |
 | Composer | Ctrl+R / Ctrl+U | Remove the reply target / clear the text and reply, keeping attachments |
@@ -103,7 +103,16 @@ The sidebar appears at 82 columns. In narrower panes use Esc for the inbox and C
 1. Press **Ctrl+A** in the composer. Type a directory and part of a filename. For example, `~/Downloads/fun` can find `~/Downloads/trips/Fun day.jpg`. Use **↑/↓** to highlight a match and **Tab** to fill in its path or enter a directory. Press **Enter** on the completed path to upload to the server. You can also paste an exact path and press **Enter**.
 2. Repeat to attach more files up to the server limit. **Ctrl+X** removes the most recent attachment from the draft. Removing it does not retract the uploaded bytes. The server manages unused uploads.
 3. Add optional text and press **Enter** to send. Documents, pictures, video and audio use the same uploader in channels, DMs and threads.
-4. Press **Esc** to browse, select a message and press **s**. Use **↑/↓** to choose a file before entering a new destination filename. Press **Enter** to save or **Esc** to cancel. The TUI displays file details and saves bytes. Opening pictures and playing media are tracked in [#25](https://github.com/cortexobscura/kallisti-tui/issues/25).
+4. Press **Esc** to browse history, select a message and press **o**. Use the arrow keys to choose an attachment. Only **Enter** starts a preview or playback. **Esc** stops it and returns to history with your draft intact.
+5. Press **s** in the viewer or history to save, including when preview fails. Use **↑/↓** to choose a file, type a new destination path and press **Enter**. **Esc** cancels.
+
+| Attachment | What opens on Enter |
+| --- | --- |
+| UTF-8 text up to 256 KiB | Scroll with **j/k**, **PgUp/PgDn** or **Home/End**. |
+| JPEG, PNG or GIF up to 16 MiB | A terminal preview using color blocks or plain shading. GIF shows the first frame. Images must fit 16 million pixels and 16,384 pixels per side. |
+| MP3, M4A, Ogg audio, WAV, FLAC, MP4 video or WebM video up to 256 MiB | The optional **mpv** player handles supported codecs. Playback starts after download. |
+
+**Over SSH**, previews appear in your terminal. Uploads, saves and mpv run on the machine running the TUI. Audio needs an output there and video needs an X11 or Wayland display. For local playback, save on the remote host and copy the file to your device. Open only media you trust.
 
 **Before sending**, Ctrl+X detaches the last file and keeps the text. **After sending**, selecting your message in history and pressing **x** then **y** deletes the whole message and its attachments.
 
