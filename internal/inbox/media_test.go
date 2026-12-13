@@ -56,10 +56,36 @@ func TestViewerSelectionAndCancellation(t *testing.T) {
 	}
 }
 
+func TestVideoDisplay(t *testing.T) {
+	for _, name := range []string{"DISPLAY", "WAYLAND_DISPLAY", "SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"} {
+		t.Setenv(name, "")
+	}
+	if !videoDisplay("darwin") || videoDisplay("linux") || videoDisplay("freebsd") {
+		t.Fatal("wrong platform default without a display variable")
+	}
+	for _, name := range []string{"SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(name, "remote")
+			if videoDisplay("darwin") {
+				t.Fatal("ssh session without a display")
+			}
+		})
+	}
+	for _, name := range []string{"DISPLAY", "WAYLAND_DISPLAY"} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(name, "display")
+			if !videoDisplay("linux") || !videoDisplay("freebsd") {
+				t.Fatal("display ignored")
+			}
+		})
+	}
+}
+
 func TestMediaUnavailable(t *testing.T) {
 	t.Setenv("DISPLAY", "")
 	t.Setenv("WAYLAND_DISPLAY", "")
-	for _, u := range []session.Upload{{Type: "video/webm"}, {Type: "audio/unknown"}, {Type: "audio/wav", Size: 257 << 20}, {Type: "image/png", Size: 17 << 20}, {Size: 257 << 10}} {
+	t.Setenv("SSH_CONNECTION", "remote")
+	for _, u := range []session.Upload{{Type: "audio/unknown"}, {Type: "audio/wav", Size: 257 << 20}, {Type: "image/png", Size: 17 << 20}, {Size: 257 << 10}} {
 		var result mediaResult
 		if err := result.open(t.Context(), nil, u); err == nil {
 			t.Fatal(u)
@@ -104,5 +130,64 @@ func TestHeadlessPlayback(t *testing.T) {
 				t.Fatalf("%v %s", err, out)
 			}
 		})
+	}
+}
+
+func TestHeadlessVideoSaveFallback(t *testing.T) {
+	t.Setenv("DISPLAY", "")
+	t.Setenv("WAYLAND_DISPLAY", "")
+	t.Setenv("SSH_CONNECTION", "remote")
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	for _, expected := range []string{"install mpv", "video needs a display"} {
+		if expected == "video needs a display" {
+			exe, err := os.Executable()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(exe, dir+"/mpv"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		m := fileFixture(t)
+		key(m, "esc")
+		m.active.messages[m.active.selected].Uploads = []session.Upload{{Name: "clip", Type: "video/webm"}}
+		key(m, "o")
+		cmd := key(m, "enter")
+		if cmd == nil {
+			t.Fatal("missing playback request")
+		}
+		m.Update(cmd())
+		if !strings.Contains(m.render(), expected) {
+			t.Fatal(m.render())
+		}
+		key(m, "s")
+		if m.file == nil || m.file.viewer != nil || m.file.cancel != nil {
+			t.Fatal("save unavailable")
+		}
+	}
+}
+
+func TestCancelVideoPlayer(t *testing.T) {
+	if _, err := exec.LookPath("mpv"); err != nil {
+		t.Skip("mpv unavailable")
+	}
+	// leave the input open without feeding it so playback waits for data.
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = r.Close(); _ = w.Close() }()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	cmd := playerCommand(ctx, "video/webm")
+	cmd.Args = slices.Insert(cmd.Args, 1, "--ao=null", "--vo=null")
+	cmd.Stdin = r
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	if err := cmd.Wait(); err == nil || cmd.ProcessState == nil || cmd.ProcessState.Success() {
+		t.Fatal("player survived cancellation")
 	}
 }

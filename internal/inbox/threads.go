@@ -27,6 +27,7 @@ func (m *model) addThread(t session.Thread) *room {
 	}
 	r := m.add(t.ID, name, false)
 	r.thread = &t
+	r.setSlowMode(parent.slowMode)
 	m.starts[t.Start] = r
 	return r
 }

@@ -18,9 +18,10 @@ var (
 )
 
 type Channel struct {
-	Mumble uint32
-	ID     int64
-	Name   string
+	SlowMode int64
+	Mumble   uint32
+	ID       int64
+	Name     string
 }
 
 type Peer struct {

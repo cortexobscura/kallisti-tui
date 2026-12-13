@@ -267,6 +267,7 @@ func (m *model) edit(key, text string) tea.Cmd {
 		return nil
 	}
 	m.notice = ""
+	r.sendNotice = ""
 	switch key {
 	case "esc":
 		m.mode = browse

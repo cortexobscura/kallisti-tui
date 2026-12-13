@@ -10,7 +10,7 @@ import (
 
 // a request type alone cannot distinguish concurrent rooms or an old attempt
 // from its retry. only release matching requests, otherwise let them time out.
-func (m *model) refused(e session.Event) {
+func (m *model) refused(e session.Event) tea.Cmd {
 	notice := e.Refusal.Reason
 	if notice == "" {
 		notice = "Request refused"
@@ -26,16 +26,27 @@ func (m *model) refused(e session.Event) {
 			a.status = notice
 		}
 		m.notice = notice
-		return
+		return nil
 	}
 	for _, r := range m.rooms {
 		if r.pending == e.Nonce && (e.Channel == 0 || e.Channel == r.id) {
 			r.pending = ""
 			r.uncertain = false
-			m.notice = notice + " · draft kept"
-			return
+			if m.active == r && m.action == nil && m.file == nil {
+				m.notice = ""
+			}
+			r.sendNotice = notice + " · draft kept"
+			if e.Refusal.About == "slow-mode" {
+				r.retryAt = r.slowDeadline(e.Refusal.Until, time.Now())
+				if !r.retryAt.IsZero() {
+					r.sendNotice = ""
+					return slowTick{r.id, r.retryAt}.next()
+				}
+			}
+			return nil
 		}
 	}
+	return nil
 }
 
 type historyTimeout struct{ channel int64 }

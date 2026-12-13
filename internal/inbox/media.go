@@ -8,6 +8,7 @@ import (
 	"image"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"unicode/utf8"
 
@@ -88,6 +89,16 @@ func (m *model) viewerKey(key string) tea.Cmd {
 	return nil
 }
 
+// native macos windows do not require x11. avoid opening a window on
+// a remote desktop for an ssh session without a forwarded display.
+func videoDisplay(goos string) bool {
+	if os.Getenv("DISPLAY") != "" || os.Getenv("WAYLAND_DISPLAY") != "" {
+		return true
+	}
+	return goos == "darwin" && os.Getenv("SSH_CONNECTION") == "" &&
+		os.Getenv("SSH_CLIENT") == "" && os.Getenv("SSH_TTY") == ""
+}
+
 func (v *mediaResult) open(ctx context.Context, c *session.Chat, u session.Upload) error {
 	if mediaFormats[u.Type] != "" {
 		if u.Size > 256<<20 {
@@ -96,7 +107,7 @@ func (v *mediaResult) open(ctx context.Context, c *session.Chat, u session.Uploa
 		if _, err := exec.LookPath("mpv"); err != nil {
 			return errors.New("install mpv on the TUI host for playback")
 		}
-		if strings.HasPrefix(u.Type, "video/") && os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" {
+		if strings.HasPrefix(u.Type, "video/") && !videoDisplay(runtime.GOOS) {
 			return errors.New("video needs a display on the TUI host")
 		}
 		if err := playMedia(ctx, c, u); err != nil {

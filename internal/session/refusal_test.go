@@ -24,3 +24,20 @@ func TestDecodeRefusal(t *testing.T) {
 		t.Fatal(e, err)
 	}
 }
+
+func TestPostingRefusals(t *testing.T) {
+	for message, want := range map[string]string{
+		"you may not use this channel's chat":                           "Chat access denied",
+		"guests may only read here: log in or make an account to write": "Guests can only read",
+		"you are timed out in this channel until secret":                "in this channel",
+		"you are timed out until secret":                                "Account temporarily",
+		"This message links to a blocked site":                          "server rules",
+		"too many requests, slow down":                                  "Rate limit",
+		"text channels are not available":                               "check server",
+	} {
+		e, err := decodeEvent(fmt.Appendf(nil, `{"type":"error","about":"refused","channel":7,"nonce":"send","message":%q,"text":"secret"}`, message))
+		if err != nil || e.Nonce != "send" || e.Channel != 7 || !strings.Contains(e.Refusal.Reason, want) || strings.Contains(fmt.Sprint(e), "secret") {
+			t.Fatal(e, err)
+		}
+	}
+}
