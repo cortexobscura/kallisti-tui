@@ -13,7 +13,6 @@ func TestRefreshPurgesHistoryAndRejectsStaleEvents(t *testing.T) {
 	m := fixture(t)
 	key(m, "enter")
 	history(m)
-	key(m, "i")
 	m.key("", "private draft")
 	m.rooms[2].draft = "retained"
 	m.rooms[3].draft = "private dm"
@@ -42,6 +41,7 @@ func TestInterruptedReplyRequiresExplicitRetry(t *testing.T) {
 	m := fixture(t)
 	key(m, "enter")
 	history(m)
+	key(m, "esc")
 	key(m, "r")
 	m.key("", "reply")
 	key(m, "enter")
@@ -51,7 +51,7 @@ func TestInterruptedReplyRequiresExplicitRetry(t *testing.T) {
 	next := fixture(t).chat
 	m.Update(connected{chat: next})
 	r := m.active
-	if !r.loading || r.loaded || len(r.messages) != 0 || !r.uncertain || key(m, "R") != nil {
+	if m.mode != browse || !r.loading || r.loaded || len(r.messages) != 0 || !r.uncertain || key(m, "R") != nil {
 		t.Fatal("retry enabled before history")
 	}
 	history(m)
@@ -73,6 +73,7 @@ func TestRetryLimitsAndRevocation(t *testing.T) {
 	key(m, "enter")
 	history(m)
 	r := m.active
+	key(m, "esc")
 	r.uncertain = true
 	r.draft = "old"
 	r.pending = "nonce"

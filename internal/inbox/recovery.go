@@ -158,7 +158,7 @@ func (m *model) restore(v connected) tea.Cmd {
 	active := m.rooms[m.recovery.active]
 	m.recovery = recovery{}
 	if active != nil {
-		return tea.Batch(m.read(), m.open(active))
+		return tea.Batch(m.read(), m.open(active, browse))
 	}
 	m.notice = "Connected · inbox refreshed"
 	return m.read()

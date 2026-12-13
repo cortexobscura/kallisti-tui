@@ -243,7 +243,7 @@ func (m *model) render() string {
 					}
 				}
 			}
-			hint = "Enter send   Esc keep   Ctrl+J newline   Ctrl+R unreply"
+			hint = "Enter send   Esc browse   Ctrl+J newline   Ctrl+R unreply"
 			before := strings.ReplaceAll(r.draft[:r.cursor], "\n", "↵ ")
 			after := strings.ReplaceAll(r.draft[r.cursor:], "\n", "↵ ")
 			before = ansi.TruncateLeft(before, max(0, ansi.StringWidth(before)-w+6), "…")

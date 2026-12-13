@@ -155,7 +155,7 @@ func (m *model) choose(key, text string) tea.Cmd {
 		e := items[min(m.index, len(items)-1)]
 		if e.room != nil {
 			m.waiting = nil
-			return m.open(e.room)
+			return m.open(e.room, compose)
 		}
 		id := e.peer.ID
 		m.waiting = &id
@@ -191,6 +191,12 @@ func (m *model) choose(key, text string) tea.Cmd {
 
 func (m *model) edit(key, text string) tea.Cmd {
 	r := m.active
+	if r.pending != "" {
+		if key == "esc" {
+			m.mode = browse
+		}
+		return nil
+	}
 	prefix, tail := r.draft[:r.cursor], r.draft[r.cursor:]
 	m.notice = ""
 	switch key {

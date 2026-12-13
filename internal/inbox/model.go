@@ -207,7 +207,7 @@ func (m *model) receive(e session.Event) tea.Cmd {
 		r.peerID = e.Peer.ID
 		if m.waiting != nil && *m.waiting == e.Peer.ID {
 			m.waiting = nil
-			return m.open(r)
+			return m.open(r, compose)
 		}
 	case "member":
 		if e.Gone {
@@ -404,9 +404,12 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m *model) open(r *room) tea.Cmd {
+func (m *model) open(r *room, focus mode) tea.Cmd {
 	m.active = r
-	m.mode = browse
+	m.mode = focus
+	if r.pending != "" {
+		m.mode = browse
+	}
 	m.query = ""
 	m.notice = ""
 	m.index = 0
@@ -418,6 +421,10 @@ func (m *model) open(r *room) tea.Cmd {
 }
 
 func (m *model) send(r *room) tea.Cmd {
+	if !r.loaded {
+		m.notice = "Wait for history before sending"
+		return nil
+	}
 	if !r.hasTarget() {
 		m.notice = "Load the reply target or Ctrl+R to detach"
 		return nil
@@ -433,7 +440,6 @@ func (m *model) send(r *room) tea.Cmd {
 func (m *model) transmit(r *room) tea.Cmd {
 	nonce, text, reply := r.pending, r.draft, r.reply
 	r.uncertain = false
-	m.mode = browse
 	m.notice = "Sending…"
 	return m.write(func(c *session.Chat, ctx context.Context) error { return c.Send(ctx, r.id, reply, text, nonce) })
 }
