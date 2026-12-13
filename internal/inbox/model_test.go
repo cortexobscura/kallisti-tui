@@ -168,7 +168,7 @@ func TestIncomingDMDoesNotRetargetEnter(t *testing.T) {
 	m := fixture(t)
 	key(m, "down")
 	selected := m.entries()[m.index].room
-	m.Update(session.Event{Type: "message", Message: session.Message{ID: 77, Channel: 3, Author: "mia"}})
+	m.Update(incoming{m.chat, session.Event{Type: "message", Message: session.Message{ID: 77, Channel: 3, Author: "mia"}}})
 	key(m, "enter")
 	if m.active != selected {
 		t.Fatal("incoming DM retargeted enter")
