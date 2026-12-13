@@ -174,3 +174,11 @@ The demo shares the inbox model, editing, rendering and picture decoder with the
 The page loads the Go runtime from the same toolchain as the module. xterm.js translates focused input and renders ANSI frames. Resize events update terminal geometry. Static sample text and setup instructions remain available when WebAssembly fails. Relative assets support a project Pages path. Browser tests intercept requests at that path and check both interactive and failed-load behavior without contacting a Kallisti server.
 
 The build copies an explicit list of assets into the Pages artifact. Only the manual deployment job on main receives Pages and OIDC write permissions. PR jobs have read-only repository access.
+
+## Repository notifications
+
+The Actions workflow converts GitHub event metadata to a Kallisti JSON message with a single `content` field. It reads the runner event file as data. It constructs GitHub links from the repository and event identifiers and limits free-form labels to a single shortened line. It never copies issue bodies, comments or logs into the channel.
+
+The notification job has read-only repository access. For PR lifecycle events targeting main it uses `pull_request_target` so a fork can trigger a notification without supplying executable code. Every notification checks out the scripts from `refs/heads/main` with credential persistence disabled. The job runs the Python standard library in isolated mode, consumes no PR artifacts and passes the webhook secret only to the delivery step. The regular PR test job runs offline fixtures without the webhook secret.
+
+The sender requires HTTPS, refuses redirects and omits response bodies and exception details from errors. Only explicit rate limits are retried, twice. A timeout may follow a successful post, so check the channel before rerunning a failed delivery. Push and PR CI runs can each report a failure for the same commit.

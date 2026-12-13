@@ -287,3 +287,11 @@ The [Pages site](site/index.html) runs a local Go WebAssembly session in xterm.j
 With Go, Make, Node.js 24 and npm installed, run `make site` to build the static files in `dist/site`. Serve that directory over HTTP to try the site locally. Opening the HTML directly from disk blocks the module fetch. Run `make site-test` with `CHROMIUM` set to a Chrome or Chromium executable (default `/usr/bin/chromium`) for WASM tests and desktop and narrow-screen browser checks.
 
 Pull requests build and test the site. For publication, select **GitHub Actions** in the repository’s **Settings → Pages**, then run the **Pages** workflow manually on `main`. Only that run can deploy the static artifact.
+
+## Kallisti repository notifications
+
+Maintainers can post repository updates to a Kallisti channel. Create a webhook in that channel, then store its full HTTPS URL as the repository Actions secret `KALLISTI_WEBHOOK_URL`. Treat the URL as a password. No separate token is needed. A direct GitHub repository webhook sends a different payload format.
+
+Once the workflow is on `main`, open **Actions → Kallisti notifications → Run workflow**, select `main` and run it once. Check for the test message in the intended channel before retiring any old GitHub webhook. Remove the Actions secret to stop automatic delivery.
+
+The workflow posts short summaries and GitHub links for issue and PR activity, comments and reviews, pushes to `main`, new branches and tags, forks, published releases and failed CI, Pages or upstream compatibility runs. It omits comment bodies, diffs, raw security alerts, individual job updates and comments directly on commits. Automatic runs skip delivery when the secret is unavailable, including restricted fork review events.
