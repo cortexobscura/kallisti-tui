@@ -225,6 +225,9 @@ func (m *model) render() string {
 func (m *model) screen() string {
 	w, h := m.width, m.height
 	if w < 16 || h < 7 {
+		if m.voice.recorded() {
+			return fit(m.voice.status(), w)
+		}
 		if m.voice.mic != nil {
 			return fit("MIC LIVE Ctrl+G", w)
 		}
@@ -377,7 +380,7 @@ func (m *model) screen() string {
 		header = fit(header, w-ansi.StringWidth(identity)) + identity
 	}
 	bar := " Ctrl+V voice · " + m.voice.status()
-	if m.voice.engine != nil || m.voice.pending != nil {
+	if m.voice.engine != nil || m.voice.pending != nil || m.voice.recorded() {
 		bar = " " + m.voice.status() + " · Ctrl+V"
 	}
 	lines := []string{m.paint(fit(header, w), accent), m.paint(fit(bar, w), accent)}

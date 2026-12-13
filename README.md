@@ -195,6 +195,8 @@ Press **Ctrl+F**, type up to 200 characters and press **Enter**. The server retu
 
 Audio runs on the machine running the TUI. **Over SSH, the input and output belong to the remote host.** Check the devices before unmuting. A headset helps prevent echo. Voice requires a cgo build with a C compiler and the Opus runtime (Debian/Ubuntu `libopus0`, macOS Homebrew `opus`, FreeBSD `opus`). Linux uses PulseAudio or ALSA, macOS uses Core Audio and FreeBSD uses PulseAudio or OSS. For a text-only binary, run `CGO_ENABLED=0 make build`.
 
+**REC** marks rooms the server reports as being recorded. Check the **RECORDING** warning before confirming a join. If recording starts later, **REC** appears beside your microphone status, including outside the voice panel. This indicator cannot detect someone recording locally.
+
 1. Press **Ctrl+V**. Before joining, cycle through inputs with **i** and outputs with **o**, or leave both at the system default.
 2. Select a room with **j/k** or the arrows and press **Enter**. Read the prompt and press **y** to join muted or **n** to cancel. Taking voice here can disconnect voice on another device.
 3. Press **m** to unmute. **MIC LIVE** means the microphone is capturing, even with the panel closed. **listening** means voice detection is waiting and **sending** means the microphone is producing outgoing audio. Press **Ctrl+G** to mute immediately. **d** deafens and mutes. Press **d** again to listen with the mic still muted.

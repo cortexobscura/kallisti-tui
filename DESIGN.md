@@ -20,6 +20,8 @@ Target Kallisti servers. Implement the Mumble protocol features Kallisti needs. 
 
 ## Voice behavior
 
+The ready recording list and each live recording event supply a complete set of voice room IDs. An empty list clears every marker. The join prompt checks its target on each render. The status bar tracks the local audio room or, when audio is off, the current server presence. A new connection starts with its own snapshot.
+
 The server chooses the initial room. The voice panel distinguishes server presence from local audio. A second session can be text-only. Opening a conversation never moves voice. The terminal asks for confirmation before every join, including a possible handoff. It opens playback first so a missing output cannot displace another session.
 
 The single WebSocket reader applies Mumble roster deltas and separates binary Opus packets from JSON chat. Each join requests self-mute and clears self-deafen. A pending join completes when both the room and flags match. Only a separate unmute followed by server confirmation opens capture. A mute, deafen, leave, moderation restriction, room move, takeover or disconnect stops capture. A stale acknowledgement cannot reopen a closed device. Audio writes check the original room, ownership and mute state. The server has no atomic ownership check for simultaneous moves from different devices.

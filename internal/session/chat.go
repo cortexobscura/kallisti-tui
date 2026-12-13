@@ -71,6 +71,7 @@ type Message struct {
 }
 
 type Event struct {
+	Recording                 []uint32
 	Roles                     Roles
 	ReadOnly                  []Restriction
 	Refusal                   Refusal `json:"-"`
@@ -192,6 +193,12 @@ func decodeEvent(data []byte) (Event, error) {
 		return Event{}, ErrRefresh
 	case "error":
 		return decodeRefusal(data, header.Nonce), nil
+	case "recording":
+		var snapshot struct{ Channels []uint32 }
+		if json.Unmarshal(data, &snapshot) != nil || snapshot.Channels == nil {
+			return Event{}, ErrRefresh
+		}
+		return Event{Type: header.Type, Recording: snapshot.Channels}, nil
 	case "member":
 		var m struct {
 			Peer
