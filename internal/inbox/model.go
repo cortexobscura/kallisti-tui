@@ -14,6 +14,7 @@ import (
 )
 
 type room struct {
+	reactionChanges       map[int64][]session.Reaction
 	id                    int64
 	name                  string
 	direct                bool
@@ -54,6 +55,8 @@ const (
 )
 
 type model struct {
+	find                 messageFinder
+	action               *messageAction
 	command              string
 	reader               *reader
 	voice                voice
@@ -205,8 +208,13 @@ func (m *model) recount(r *room) {
 }
 
 func (m *model) receive(e session.Event) tea.Cmd {
+	m.actionEvent(e)
 	r := m.rooms[e.Channel]
 	switch e.Type {
+	case "reactions":
+		if r != nil {
+			r.setReactions(e.ID, e.Reactions)
+		}
 	case "dm":
 		r = m.add(e.Channel, "@"+e.Peer.Name, true)
 		r.peerID = e.Peer.ID
@@ -285,6 +293,7 @@ func (m *model) receive(e session.Event) tea.Cmd {
 	case "message-edited":
 		if r = m.rooms[e.Message.Channel]; r != nil {
 			if r.loading {
+				delete(r.reactionChanges, e.Message.ID)
 				r.remember(e.Message.ID, &e.Message)
 			}
 			for i, msg := range r.messages {
@@ -362,6 +371,11 @@ func timer() tea.Cmd           { return tea.Tick(10*time.Second, func(time.Time)
 func (m *model) Init() tea.Cmd { return tea.Batch(m.read(), timer()) }
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch v := msg.(type) {
+	case actionTimeout:
+		if m.action == v.action && v.action.pending {
+			m.action = nil
+			m.notice = "No confirmation · check the message before retrying"
+		}
 	case speakerTick:
 		if v.engine != nil && v.engine == m.voice.engine {
 			return m, speakerTimer(v.engine)
@@ -407,6 +421,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		}
 		cmd := m.receive(v.event)
+		cmd = tea.Batch(cmd, m.findEvent(v.event))
 		if focus != (entry{}) && (m.mode == list || m.mode == search) {
 			items := m.entries()
 			m.index = max(0, min(m.index, len(items)-1))

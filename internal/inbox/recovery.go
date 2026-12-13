@@ -86,6 +86,8 @@ func (m *model) interrupt(reason error) tea.Cmd {
 	m.mode = list
 	m.query = ""
 	m.index = 0
+	m.action = nil
+	m.find = messageFinder{}
 	m.command = ""
 	m.help = false
 	m.notice = ""
@@ -199,8 +201,12 @@ func (r *room) mergeHistory(batch []session.Message) {
 				}
 			}
 		}
+		if rs, ok := r.reactionChanges[msg.ID]; ok {
+			msg.Reactions = rs
+		}
 		filtered = append(filtered, msg)
 	}
+	r.reactionChanges = nil
 	r.changes = nil
 	r.merge(filtered)
 }
