@@ -6,7 +6,7 @@ on:
     types: [opened, reopened, closed]
   issue_comment:
     types: [created]
-  pull_request_target:
+  pull_request:
     branches: [main]
     types: [opened, reopened, ready_for_review, closed]
   pull_request_review:
@@ -25,10 +25,14 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
   notify:
     if: >-
+      (github.event_name != 'pull_request' ||
+        (github.event.pull_request.head.repo.full_name == github.repository &&
+         !github.event.pull_request.merged)) &&
       (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main') &&
       (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'failure')
     runs-on: ubuntu-24.04
@@ -40,7 +44,26 @@ jobs:
           ref: refs/heads/main
           persist-credentials: false
           sparse-checkout: .github/scripts
+      - name: Identify the pull request merged at the tip of main
+        id: merge
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          # emit only a numeric id. failed lookups still get a normal push notice.
+          if number=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" |
+            jq -r --arg sha "$GITHUB_SHA" 'first(.[] |
+              select(.base.ref == "main" and .merged_at and .merge_commit_sha == $sha) |
+              .number) // empty'); then
+            if [[ "$number" =~ ^[0-9]+$ ]]; then
+              echo "number=$number" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            echo "::warning::Could not identify a merged PR, sending the push instead"
+          fi
       - name: Send a repository notification
         env:
+          MERGED_PR: ${{ steps.merge.outputs.number }}
           KALLISTI_WEBHOOK_URL: ${{ secrets.KALLISTI_WEBHOOK_URL }}
         run: python3 -I .github/scripts/notify.py

@@ -179,6 +179,10 @@ The build copies an explicit list of assets into the Pages artifact. Only the ma
 
 The Actions workflow converts GitHub event metadata to a Kallisti JSON message with a single `content` field. It reads the runner event file as data. It constructs GitHub links from the repository and event identifiers and limits free-form labels to a single shortened line. It never copies issue bodies, comments or logs into the channel.
 
-The notification job has read-only repository access. For PR lifecycle events targeting main it uses `pull_request_target` so a fork can trigger a notification without supplying executable code. Every notification checks out the scripts from `refs/heads/main` with credential persistence disabled. The job runs the Python standard library in isolated mode, consumes no PR artifacts and passes the webhook secret only to the delivery step. The regular PR test job runs offline fixtures without the webhook secret.
+The notification job has read-only repository and pull request access. Ordinary `pull_request` events cover same-repository opens, reopens, ready-for-review transitions and unmerged closes targeting main. Fork lifecycle events are skipped. GitHub's default public-repository restrictions stay in place.
+
+The push to main owns the merge notification for all PRs. A separate step uses the read-only GitHub token to match the pushed SHA against merged PRs targeting main. Only a numeric PR identifier reaches the sender. A failed or empty lookup falls back to the ordinary push message. Only the tip of a multi-commit push is checked.
+
+Every notification checks out the scripts from `refs/heads/main` with credential persistence disabled. The job runs the Python standard library in isolated mode, consumes no PR artifacts and passes the webhook secret only to the delivery step. The regular PR test job runs offline fixtures without the webhook secret.
 
 The sender requires HTTPS, refuses redirects and omits response bodies and exception details from errors. Only explicit rate limits are retried, twice. A timeout may follow a successful post, so check the channel before rerunning a failed delivery. Push and PR CI runs can each report a failure for the same commit.
