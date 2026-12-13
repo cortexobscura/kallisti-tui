@@ -68,7 +68,7 @@ func (m *model) findKey(key, text string) tea.Cmd {
 		if key == "pgup" {
 			f.offset = max(0, f.offset-step)
 		} else {
-			lines := messageLines(f.results[f.index], max(1, m.width-2))
+			lines := m.messageLines(f.results[f.index], max(1, m.width-2))
 			f.offset = min(f.offset+step, max(0, len(lines)-step))
 		}
 	default:
@@ -244,14 +244,14 @@ func (m *model) findView(w, h int) string {
 			if r := m.rooms[hit.Channel]; r != nil {
 				label = oneLine(r.name)
 			}
-			label += " · " + time.UnixMilli(hit.At).Local().Format("02 Jan 06") + " · " + oneLine(hit.Author) + "  " + oneLine(hit.Text)
+			label = authorTag(hit) + label + " · " + time.UnixMilli(hit.At).Local().Format("02 Jan 06") + " · " + oneLine(hit.Author) + "  " + oneLine(hit.Text)
 			line := "  " + label
 			if i == f.index {
 				line = m.paint(fit("› "+label, w), highlight)
 			}
 			lines = append(lines, fit(line, w))
 		}
-		body := messageLines(f.results[f.index], w-2)
+		body := m.messageLines(f.results[f.index], w-2)
 		offset := min(f.offset, max(0, len(body)-preview))
 		for _, line := range body[offset:min(offset+preview, len(body))] {
 			lines = append(lines, fit("│ "+line, w))

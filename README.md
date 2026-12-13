@@ -126,6 +126,8 @@ Start with unread direct messages and mentions, followed by other unread convers
 
 Type **`/quit`** and press **Enter** to exit from the inbox, history, composer, search, help, voice panel or reconnect screen. Start at an empty prompt. If you already have a draft, use **Ctrl+K** first to avoid appending to it. Quitting discards in-memory drafts and stops audio. Saved logins remain active. Ordinary `/` searches still work. Type `//quit` in an empty composer to write the literal message `/quit`. Bracketed paste never runs a command.
 
+**Author labels.** Look for `[webhook]`, `[bot]` and `[unverified]` before the name. A webhook can use the same display name as a person. A quote marked `[unknown]` lacks enough information to identify the original author. Open the original message to check it.
+
 Opening a channel or DM focuses the composer. You can type while history loads. If history is still loading, press Enter again once it arrives to send. After sending, wait for confirmation before typing the next message. Esc switches to history and a second Esc returns to the inbox. Reconnected conversations open in history mode for review.
 
 Use a terminal with bracketed paste for multiline input. The composer shows line breaks as `↵` and waits for Enter to send. The server limit is 2,000 characters. A send stays pending until acknowledged. A refused send keeps its draft. Drafts stay in memory until you exit or lose access to their conversation.

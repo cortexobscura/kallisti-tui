@@ -43,17 +43,6 @@ func (r *room) setReactions(id int64, rs []session.Reaction) {
 	}
 }
 
-func (m *model) owns(msg session.Message) bool {
-	if !msg.Verified || msg.Bot {
-		return false
-	}
-	if msg.AuthorID != nil {
-		id := m.chat.AccountID()
-		return id != nil && *id == *msg.AuthorID
-	}
-	return strings.EqualFold(msg.Author, m.me)
-}
-
 var emojiSelectors = strings.NewReplacer("\ufe0e", "", "\ufe0f", "")
 
 func emojiKey(value string) string {

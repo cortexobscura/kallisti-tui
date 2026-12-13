@@ -131,6 +131,8 @@ The ready snapshot provides active threads and followed IDs. Live follows events
 
 The initial inbox uses server read marks, mention counts and DM peers. Live replies and mentions update badges. A DM announcement can precede every incoming message, so only a matching user-initiated request changes focus. Marking read is explicit and waits for the server echo. Partial read changes can leave the mention count approximate when older history is unloaded.
 
+Message ownership requires a verified human author. Compare registered account IDs, including zero. Only older posts without an author ID fall back to an exact verified name. Apply this to editing, deletion, read advancement and mention suppression. Preserve the numeric webhook ID on posts and the boolean webhook flag on quotes. Resolve other quotes from the original in the same room when loaded. Otherwise label them unknown and use the exact name only for ordinary reply notifications. Quoted webhooks never trigger a reply notification by name.
+
 History pages merge by message ID and preserve the selected message. Drafts stay attached to their room until a matching send nonce returns. The client never retries an uncertain send automatically. Session exit discards the in-memory cache, including drafts. Loaded history is cleared on reconnect. Continuous sessions still need bounded history eviction.
 
 The view removes terminal and bidirectional controls, wraps by display width and uses grapheme boundaries for cursor movement. Bracketed paste is a single input event. The composer displays newlines inline so pasted content cannot act as navigation or send commands.
