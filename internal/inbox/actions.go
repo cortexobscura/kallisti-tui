@@ -77,7 +77,7 @@ func (m *model) startAction(key string) {
 	if !r.loaded || msg.ID == 0 || r.pending != "" {
 		return
 	}
-	if key != "+" && !m.owns(msg) {
+	if key != "+" && key != "t" && !m.owns(msg) {
 		m.notice = "Select one of your own messages"
 		return
 	}
@@ -139,6 +139,22 @@ func (m *model) actionKey(key, text string) tea.Cmd {
 			return nil
 		}
 		write = func(c *session.Chat, ctx context.Context) error { return c.Delete(ctx, msg.ID) }
+	case "t":
+		if key != "enter" {
+			value, cursor, ok := editText(a.value, a.cursor, key, oneLine(text))
+			if !ok || strings.Contains(value, "\n") || len([]rune(value)) > 100 {
+				m.notice = "One line · 100 characters maximum"
+				return nil
+			}
+			a.value, a.cursor = value, cursor
+			return nil
+		}
+		name := strings.TrimSpace(a.value)
+		if name == "" {
+			m.notice = "Enter a thread name"
+			return nil
+		}
+		write = func(c *session.Chat, ctx context.Context) error { return c.CreateThread(ctx, msg.ID, name) }
 	case "e":
 		if key != "enter" {
 			var ok bool
@@ -242,6 +258,10 @@ func (m *model) actionFooter(w int) (string, string) {
 		}
 		line = label + "? " + oneLine(a.target.Text)
 		hint = "y delete permanently · n/Esc cancel"
+	case "t":
+		before := a.value[:a.cursor]
+		line = "Thread › " + ansi.TruncateLeft(before, max(0, ansi.StringWidth(before)-w+12), "…") + "▏" + a.value[a.cursor:]
+		hint = "Enter create thread · Esc cancel"
 	case "e":
 		before := strings.ReplaceAll(a.value[:a.cursor], "\n", "↵ ")
 		after := strings.ReplaceAll(a.value[a.cursor:], "\n", "↵ ")

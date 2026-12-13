@@ -112,13 +112,20 @@ func messageLines(msg session.Message, w int) []string {
 	}
 	lines := []string{fit(label, w)}
 	if q := msg.Reply; q != nil {
-		lines = append(lines, fit("↳ "+oneLine(q.Author)+"  "+oneLine(q.Text), w))
+		if q.Author == "" {
+			lines = append(lines, fit("↳ Deleted message", w))
+		} else {
+			lines = append(lines, fit("↳ "+oneLine(q.Author)+"  "+oneLine(q.Text), w))
+		}
 	}
 	text := clean(msg.Text)
 	if text == "" {
 		text = "[non-text message]"
 	}
 	lines = append(lines, strings.Split(ansi.Hardwrap(text, w, true), "\n")...)
+	if t := msg.Thread; t != nil {
+		lines = append(lines, fit(fmt.Sprintf("↳ %s · %d replies · t open", oneLine(t.Name), t.Replies), w))
+	}
 	if len(msg.Reactions) > 0 {
 		var counts []string
 		for _, r := range msg.Reactions {
@@ -143,6 +150,10 @@ func (m *model) timeline(w, h int) []string {
 	// at least two rows per message. skip messages far outside the viewport.
 	for i := max(0, r.selected-h); i < min(len(r.messages), r.selected+h); i++ {
 		msg := r.messages[i]
+		msg.Thread = nil
+		if thread := m.starts[msg.ID]; thread != nil {
+			msg.Thread = thread.thread
+		}
 		if msg.ID > r.read && (i == 0 || r.messages[i-1].ID <= r.read) {
 			lines = append(lines, m.paint(fit("  ── Unread ", w), accent))
 		}
@@ -230,7 +241,7 @@ func (m *model) screen() string {
 	body := h - 4
 	if m.help {
 		title = "Keyboard"
-		rows = []string{" Ctrl+F      Search messages", " +           Toggle reaction", " e / x       Edit / delete own message", " Ctrl+V      Voice / devices", " Ctrl+G      Mute live mic", " ↑↓ or j/k   Move", " Ctrl+K      Find chat / start DM", " Esc         Back / keep draft", " i / r       Write / reply", " Ctrl+R      Remove reply", " Ctrl+U      Clear draft", " Ctrl+J      New line", " Enter       Open / send", " m           Read through selection", " Home / End  First / latest loaded", " ↑ at top    Load earlier history", " PgUp/Dn     Within long messages", " /quit Enter Quit from any view"}
+		rows = []string{" t           Open / start thread", " Ctrl+F      Search messages", " +           Toggle reaction", " e / x       Edit / delete own message", " Ctrl+V      Voice / devices", " Ctrl+G      Mute live mic", " ↑↓ or j/k   Move", " Ctrl+K      Find chat / start DM", " Esc         Back / keep draft", " i / r / g   Write / reply / go to quote", " Ctrl+R      Remove reply", " Ctrl+U      Clear draft", " Ctrl+J      New line", " Enter       Open / send", " m           Read through selection", " Home / End  First / latest loaded", " ↑ at top    Load earlier history", " PgUp/Dn     Within long messages", " /quit Enter Quit from any view"}
 		hint = "Any key to return"
 	} else if m.mode == list || m.mode == search {
 		if m.mode == search {
@@ -247,7 +258,7 @@ func (m *model) screen() string {
 		if n := len(r.messages) - r.selected - 1; n > 0 {
 			title += fmt.Sprintf("  ↓%d", n)
 		}
-		hint = "i write  r reply  + react  e edit  x delete  m read  Ctrl+F find  ? keys"
+		hint = "i write  r reply  t thread  + react  e edit  x delete  m read  Ctrl+F find  ? keys"
 		if m.mode != compose && status == "" && r.more {
 			status = "↑ at top for earlier history"
 		}
@@ -295,7 +306,18 @@ func (m *model) screen() string {
 		if w >= 82 {
 			side = 24
 		}
-		rows = m.timeline(w-side, body)
+		if r.thread != nil && body > 1 {
+			context := "Original message deleted"
+			if q := r.thread.Quote; q != nil && q.Author != "" {
+				context = oneLine(q.Author) + " · " + oneLine(q.Text)
+			}
+			rows = append([]string{m.paint(fit(" ↳ "+context, w-side), accent)}, m.timeline(w-side, body-1)...)
+			if m.mode == browse && m.action == nil {
+				hint = "Esc parent  i write  r reply  + react  e edit  x delete  m read  ? keys"
+			}
+		} else {
+			rows = m.timeline(w-side, body)
+		}
 		if side > 0 {
 			nav := m.sidebar(side-2, body)
 			for i := range body {

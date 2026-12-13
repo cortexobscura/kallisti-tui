@@ -79,6 +79,8 @@ func (m *model) interrupt(reason error) tea.Cmd {
 			m.recovery.drafts[id] = draft{direct: r.direct, peer: r.peerID, text: r.draft, nonce: r.pending, cursor: r.cursor, reply: r.reply, sentAt: r.sentAt}
 		}
 	}
+	m.starts = nil
+	m.follows = nil
 	m.rooms = nil
 	m.members = nil
 	m.active = nil
@@ -140,6 +142,7 @@ func (m *model) restore(v connected) tea.Cmd {
 	m.voice = next.voice
 	m.chat = v.chat
 	m.detach = v.detach
+	m.starts, m.follows = next.starts, next.follows
 	m.rooms = next.rooms
 	m.members = next.members
 	for id, d := range m.recovery.drafts {

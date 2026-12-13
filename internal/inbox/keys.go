@@ -100,6 +100,9 @@ func (m *model) key(key, text string) tea.Cmd {
 		m.query = ""
 		m.index = 0
 		m.waiting = nil
+		if m.mode == browse && m.active.thread != nil {
+			return m.open(m.rooms[m.active.thread.Channel], browse)
+		}
 		if m.mode == search && m.active != nil {
 			m.mode = browse
 		} else {
@@ -117,6 +120,32 @@ func (m *model) key(key, text string) tea.Cmd {
 		m.help = true
 	case "q":
 		return tea.Quit
+	case "g":
+		q := r.current().Reply
+		if q == nil || q.ID <= 0 || q.Author == "" {
+			m.notice = "No quoted message available"
+			return nil
+		}
+		for i, msg := range r.messages {
+			if msg.ID == q.ID {
+				r.selected, r.offset = i, 0
+				return nil
+			}
+		}
+		if r.more && q.ID < r.messages[0].ID {
+			m.notice = "Loading earlier history · g again to jump"
+			return m.older(r)
+		}
+		m.notice = "Quoted message unavailable"
+	case "t":
+		if r.direct || r.thread != nil {
+			m.notice = "Start threads in a text channel"
+			return nil
+		}
+		if thread := m.starts[r.current().ID]; thread != nil {
+			return m.open(thread, compose)
+		}
+		m.startAction(key)
 	case "e", "x", "+":
 		m.startAction(key)
 	case "R":
@@ -139,10 +168,8 @@ func (m *model) key(key, text string) tea.Cmd {
 		r.offset = 0
 		if r.selected > 0 {
 			r.selected--
-		} else if r.more && !r.loading && len(r.messages) > 0 {
-			before := r.messages[0].ID
-			r.loading = true
-			return m.write(func(c *session.Chat, ctx context.Context) error { return c.Older(ctx, r.id, before) })
+		} else {
+			return m.older(r)
 		}
 	case "pgdown":
 		r.offset += max(1, m.height-8)
@@ -283,4 +310,13 @@ func editText(value string, cursor int, key, text string) (string, int, bool) {
 		cursor += len(text)
 	}
 	return value, cursor, true
+}
+
+func (m *model) older(r *room) tea.Cmd {
+	if !r.more || r.loading || len(r.messages) == 0 {
+		return nil
+	}
+	before := r.messages[0].ID
+	r.loading = true
+	return m.write(func(c *session.Chat, ctx context.Context) error { return c.Older(ctx, r.id, before) })
 }

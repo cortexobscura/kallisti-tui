@@ -14,6 +14,7 @@ import (
 )
 
 type room struct {
+	thread                *session.Thread
 	reactionChanges       map[int64][]session.Reaction
 	id                    int64
 	name                  string
@@ -55,6 +56,8 @@ const (
 )
 
 type model struct {
+	starts               map[int64]*room
+	follows              map[int64]bool
 	find                 messageFinder
 	action               *messageAction
 	command              string
@@ -89,6 +92,11 @@ func newModel(ctx context.Context, c *session.Chat, server, me string) *model {
 	}
 	for _, dm := range e.Directs {
 		m.add(dm.Channel, "@"+dm.Peer.Name, true).peerID = dm.Peer.ID
+	}
+	m.starts = make(map[int64]*room)
+	m.setFollows(e.Follows)
+	for _, t := range e.Threads {
+		m.addThread(t)
 	}
 	for _, p := range e.Members {
 		m.members[p.ID] = p
@@ -133,6 +141,9 @@ func (m *model) entries() []entry {
 	known := map[string]bool{}
 	match := func(name string) bool { return strings.Contains(strings.ToLower(name), strings.ToLower(m.query)) }
 	for _, r := range m.rooms {
+		if r.thread != nil && m.mode != search && !m.follows[r.id] && r.draft == "" && r.reply == 0 {
+			continue
+		}
 		known[r.name] = true
 		if match(r.name) {
 			items = append(items, entry{room: r})
@@ -155,7 +166,13 @@ func (m *model) entries() []entry {
 		if diff := rank(a) - rank(b); diff != 0 {
 			return diff
 		}
-		return strings.Compare(a.label(), b.label())
+		if diff := strings.Compare(a.label(), b.label()); diff != 0 {
+			return diff
+		}
+		if a.room != nil && b.room != nil {
+			return cmp.Compare(a.room.id, b.room.id)
+		}
+		return 0
 	})
 	return items
 }
@@ -211,6 +228,19 @@ func (m *model) receive(e session.Event) tea.Cmd {
 	m.actionEvent(e)
 	r := m.rooms[e.Channel]
 	switch e.Type {
+	case "follows":
+		m.setFollows(e.Follows)
+	case "thread":
+		thread := m.addThread(e.Thread)
+		if a := m.action; thread != nil && a != nil && a.key == "t" && a.target.ID == e.Thread.Start && a.target.Channel == e.Thread.Channel {
+			m.action = nil
+			if a.pending {
+				return m.open(thread, compose)
+			}
+			m.notice = "Thread started · t to open"
+		}
+	case "thread-deleted":
+		return m.removeThread(e.Channel, e.ID)
 	case "reactions":
 		if r != nil {
 			r.setReactions(e.ID, e.Reactions)
@@ -234,6 +264,11 @@ func (m *model) receive(e session.Event) tea.Cmd {
 		}
 		first := !r.loaded
 		r.mergeHistory(e.Messages)
+		for _, msg := range e.Messages {
+			if t := msg.Thread; t != nil && t.Channel == r.id && t.Start == msg.ID && m.starts[msg.ID] == nil {
+				m.addThread(*t)
+			}
+		}
 		r.loading = false
 		r.loaded = true
 		r.more = e.More
