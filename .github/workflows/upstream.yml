@@ -1,0 +1,46 @@
+name: Upstream compatibility
+
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compatibility:
+    name: Integration against kallisti main
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Check out upstream main
+        id: upstream
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          repository: kallisti-chat/kallisti
+          ref: main
+          path: upstream
+          persist-credentials: false
+      - name: Record tested revisions
+        env:
+          KALLISTI_REV: ${{ steps.upstream.outputs.commit }}
+        run: |
+          test "${KALLISTI_REV:?missing upstream commit}" = "$(git -C upstream rev-parse HEAD)"
+          {
+            echo "### Upstream compatibility"
+            echo "- TUI [$GITHUB_SHA]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$GITHUB_SHA)"
+            echo "- Kallisti [$KALLISTI_REV]($GITHUB_SERVER_URL/kallisti-chat/kallisti/commit/$KALLISTI_REV)"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/setup-go@4b73464bb391d4059bd26b0524d20df3927bd417 # v6.3.0
+        with:
+          go-version-file: upstream/server/go.mod
+          cache: false
+      - name: Run the server fixture
+        env:
+          KALLISTI_SRC: upstream
+          KALLISTI_REV: ${{ steps.upstream.outputs.commit }}
+        run: make integration

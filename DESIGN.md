@@ -2,6 +2,12 @@
 
 Source review against [Kallisti c52d1c8](https://github.com/kallisti-chat/kallisti/tree/c52d1c80e15e38c6c28e8d96c4356aef4c663026). The session experiment below exercises this revision locally. The inbox and voice controls use the same pinned protocol.
 
+## Tracking upstream compatibility
+
+The push and pull request workflow uses the pinned revision above. A separate scheduled workflow checks out `kallisti-chat/kallisti` at `main`, verifies the resolved commit against the checkout and passes that SHA to the same `make integration` fixture. An empty or invalid override fails. The fixture checks that all selected top-level tests passed because Go can return success when a test name no longer matches.
+
+The scheduled job uses a disposable GitHub-hosted runner with read-only repository access, no persisted checkout credentials and no Go cache shared with PR builds. It records both revisions before toolchain setup. A failing run signals a change to investigate. Compare it with the pinned baseline and distinguish build or fixture drift from protocol changes before updating the pin in a reviewed PR.
+
 ## Product scope
 
 Terminal users should be able to sign in, catch up, reply and join voice without keeping a browser open. An existing password account can sign in without another active device. QR pairing is a future convenience.
