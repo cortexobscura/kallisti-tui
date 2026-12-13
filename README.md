@@ -4,7 +4,7 @@ A Go terminal client in early development for [Kallisti](https://github.com/kall
 
 **Open a terminal, find who needs an answer, reply as yourself, and get back to work.** The goal is for people who live in a shell to use the TUI as their primary Kallisti client for everyday text and voice conversations.
 
-Voice is a core feature. The first release focuses on text while preserving voice sessions on other devices. General-purpose Mumble client support is out of scope.
+Press **Ctrl+V** to join voice. You start muted and can keep typing while you listen. Opening text conversations leaves voice on your other device. General-purpose Mumble client support is out of scope.
 
 The client uses Kallisti’s web protocol. HTTPS handles accounts. The authenticated `/ws` connection carries JSON chat events and binary Mumble frames. User messages appear under your own account. CI tests one pinned server revision, so compatibility with later upstream changes needs separate verification.
 
@@ -52,13 +52,27 @@ Start with unread direct messages and mentions, followed by other unread convers
 | Composer | Esc | Keep the draft and switch to history for j/k navigation |
 | History or search | Esc | Go back |
 | Inbox or history | ? / q | Help / sign out |
+| Chat | Ctrl+V | Open the voice panel without losing the draft |
+| Anywhere | Ctrl+G | Mute a live microphone or cancel a pending unmute |
 | Anywhere | Ctrl+C | Quit and attempt logout |
 
 Opening a channel or DM focuses the composer. You can type while history loads. If history is still loading, press Enter again once it arrives to send. After sending, wait for confirmation before typing the next message. Esc switches to history and a second Esc returns to the inbox. Reconnected conversations open in history mode for review.
 
 Use a terminal with bracketed paste for multiline input. The composer shows line breaks as `↵` and waits for Enter to send. The server limit is 2,000 characters. A send stays pending until acknowledged. A refused send keeps its draft. Drafts stay in memory until you exit or lose access to their conversation.
 
-The sidebar appears at 82 columns. In narrower panes use Esc for the inbox and Ctrl+K to switch. Set `NO_COLOR=1` for plain text. Attachments, threads and audio controls remain future work.
+The sidebar appears at 82 columns. In narrower panes use Esc for the inbox and Ctrl+K to switch. Set `NO_COLOR=1` for plain text. Attachments and threads remain future work.
+
+### Voice
+
+Audio runs on the machine running the TUI. **Over SSH, the input and output belong to the remote host.** Check the devices before unmuting. A headset helps prevent echo. Voice requires a cgo build with a C compiler and the Opus runtime (Debian/Ubuntu `libopus0`, macOS Homebrew `opus`, FreeBSD `opus`). Linux uses PulseAudio or ALSA, macOS uses Core Audio and FreeBSD uses PulseAudio or OSS. For a text-only binary, run `CGO_ENABLED=0 make build`.
+
+1. Press **Ctrl+V**. Before joining, cycle through inputs with **i** and outputs with **o**, or leave both at the system default.
+2. Select a room with **j/k** or the arrows and press **Enter**. Read the prompt and press **y** to join muted or **n** to cancel. Taking voice here can disconnect voice on another device.
+3. Press **m** to unmute. **MIC LIVE** means the microphone transmits continuously, even with the panel closed. Press **Ctrl+G** to mute immediately. **d** deafens and mutes. Press **d** again to listen with the mic still muted.
+4. A dot marks incoming audio. Select a person and use **+** or **-** to adjust local volume from 0 to 200%. **Esc** returns to chat while voice continues.
+5. Press **l** in the panel to stop audio. Leave before switching rooms or devices. On servers with a lobby, leaving moves you there. When root permits voice, you remain visible in the room with mute and deafen requested. Quit to disconnect.
+
+If playback cannot open, the client stays in text chat without requesting a transfer. If the microphone fails to open, you can keep listening. Rapid control changes can hit the server’s rate limit. After a five-second confirmation timeout, local audio shuts down. Open the panel to join again. Reconnecting never restarts audio.
 
 ### Interrupted chats
 

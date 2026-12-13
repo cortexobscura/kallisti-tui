@@ -49,6 +49,21 @@ func (m *model) key(key, text string) tea.Cmd {
 		}
 		return nil
 	}
+	if key == "ctrl+g" && m.voice.pending != nil && !m.voice.pending.muted {
+		m.voice.cancelUnmute = true
+		return nil
+	}
+	if key == "ctrl+g" && m.voice.mic != nil {
+		return m.requestVoice(&voiceRequest{muted: true})
+	}
+	if m.voice.panel {
+		return m.voiceKey(key)
+	}
+	if key == "ctrl+v" {
+		m.voice.panel = true
+		m.help = false
+		return nil
+	}
 	if m.help {
 		if key != "" {
 			m.help = false

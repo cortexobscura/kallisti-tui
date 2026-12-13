@@ -1,0 +1,17 @@
+//go:build !cgo || (!linux && !darwin && !freebsd)
+
+package audio
+
+import "errors"
+
+var unavailable = errors.New("voice needs a cgo build on linux, freebsd or macos")
+
+type Engine struct{}
+
+func Devices() ([]string, []string, error)      { return nil, nil, unavailable }
+func Open(string, string) (*Engine, error)      { return nil, unavailable }
+func (*Engine) Capture() (<-chan []byte, error) { return nil, unavailable }
+func (*Engine) StopCapture()                    {}
+func (*Engine) Play(uint32, []byte, int)        {}
+func (*Engine) Close()                          {}
+func (*Engine) Silence()                        {}

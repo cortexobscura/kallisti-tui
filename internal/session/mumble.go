@@ -3,7 +3,6 @@ package session
 import (
 	"encoding/binary"
 	"errors"
-	"math"
 
 	"google.golang.org/protobuf/encoding/protowire"
 )
@@ -51,31 +50,35 @@ func silence(id uint32) []byte {
 
 var errFrame = errors.New("invalid Mumble frame")
 
-// stateFields reads the common session id and optional user state flags.
-func stateFields(data []byte) (id uint32, muted, deaf bool, err error) {
+// retain the low-numbered fields used by the voice protocol. absent
+// flags in a user state delta must not reset existing values.
+type wireField struct {
+	present bool
+	value   uint64
+	data    []byte
+}
+
+func parseFields(data []byte) ([11]wireField, error) {
+	var fields [11]wireField
 	for len(data) > 0 {
 		field, kind, n := protowire.ConsumeField(data)
 		if n < 0 {
-			return 0, false, false, errFrame
+			return fields, errFrame
 		}
-		if kind == protowire.VarintType {
+		if field < 11 {
 			_, _, offset := protowire.ConsumeTag(data)
-			value, _ := protowire.ConsumeVarint(data[offset:n])
-			switch field {
-			case 1:
-				if value > math.MaxUint32 {
-					return 0, false, false, errFrame
-				}
-				id = uint32(value)
-			case 9:
-				muted = value != 0
-			case 10:
-				deaf = value != 0
+			switch kind {
+			case protowire.VarintType:
+				value, _ := protowire.ConsumeVarint(data[offset:n])
+				fields[field] = wireField{present: true, value: value}
+			case protowire.BytesType:
+				value, _ := protowire.ConsumeBytes(data[offset:n])
+				fields[field] = wireField{data: value}
 			}
 		}
 		data = data[n:]
 	}
-	return id, muted, deaf, nil
+	return fields, nil
 }
 
 // binary websocket messages can contain partial or coalesced mumble frames.

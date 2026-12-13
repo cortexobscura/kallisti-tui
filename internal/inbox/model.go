@@ -54,6 +54,7 @@ const (
 )
 
 type model struct {
+	voice                voice
 	ctx                  context.Context
 	chat                 *session.Chat
 	server, me           string
@@ -74,6 +75,7 @@ type model struct {
 
 func newModel(ctx context.Context, c *session.Chat, server, me string) *model {
 	m := &model{ctx: ctx, chat: c, server: server, me: me, rooms: map[int64]*room{}, members: map[uint32]session.Peer{}, width: 80, height: 24}
+	m.voice.state = c.Voice()
 	m.mention = regexp.MustCompile(`(?i)(?:^|[\s\p{Z}({\[,:])@` + regexp.QuoteMeta(me) + `(?:$|[^\p{L}\p{N}_@.-]|[@.](?:$|[^\p{L}\p{N}]))`)
 	e := c.Initial
 	for _, ch := range c.Channels {
@@ -357,6 +359,19 @@ func timer() tea.Cmd           { return tea.Tick(10*time.Second, func(time.Time)
 func (m *model) Init() tea.Cmd { return tea.Batch(m.read(), timer()) }
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch v := msg.(type) {
+	case speakerTick:
+		return m, m.voice.expire()
+	case voiceTimeout:
+		if v.request == m.voice.pending {
+			m.voice.close()
+			m.voice.message = "Voice timeout · audio off"
+			return m, m.write(func(c *session.Chat, ctx context.Context) error { return c.SetVoice(ctx, true, true) })
+		}
+	case micStopped:
+		if m.voice.mic == v.mic {
+			m.voice.message = "Capture interrupted · muted"
+			return m, m.requestVoice(&voiceRequest{muted: true})
+		}
 	case connected:
 		return m, m.restore(v)
 	case failure:
@@ -372,6 +387,12 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case incoming:
 		if v.source != m.chat {
 			return m, nil
+		}
+		if v.event.Audio != nil {
+			return m, tea.Batch(m.voice.play(v.event.Audio), m.read())
+		}
+		if v.event.VoiceChanged || v.event.VoiceDenied {
+			return m, tea.Batch(m.syncVoice(m.chat.Voice(), v.event.VoiceDenied), m.read())
 		}
 		// keep enter pointed at the highlighted conversation when badges reorder.
 		var focus entry

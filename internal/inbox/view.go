@@ -19,6 +19,7 @@ func Run(ctx context.Context, c *session.Chat, server string, account *session.S
 	snapshot := *account
 	m.reopen = snapshot.Open
 	defer func() {
+		m.voice.close()
 		if m.chat != nil {
 			_ = m.chat.Close()
 		}
@@ -178,6 +179,9 @@ func (m *model) View() tea.View {
 func (m *model) render() string {
 	w, h := m.width, m.height
 	if w < 16 || h < 7 {
+		if m.voice.mic != nil {
+			return fit("MIC LIVE Ctrl+G", w)
+		}
 		return fit("Resize terminal", w)
 	}
 	if m.chat == nil {
@@ -187,6 +191,9 @@ func (m *model) render() string {
 		}
 		return fit(state, w) + "\n" + fit("q sign out", w)
 	}
+	if m.voice.panel {
+		return m.voicePanel(w, h)
+	}
 	title := "Inbox"
 	hint := "↑↓ choose   Enter open   Ctrl+K find / DM   ? help   q quit"
 	status := m.notice
@@ -194,7 +201,7 @@ func (m *model) render() string {
 	body := h - 4
 	if m.help {
 		title = "Keyboard"
-		rows = []string{" ↑↓ or j/k   Move", " Ctrl+K      Find chat / start DM", " Esc         Back / keep draft", " i / r       Write / reply", " Ctrl+R      Remove reply", " Ctrl+U      Clear draft", " Ctrl+J      New line", " Enter       Open / send", " m           Read through selection", " Home / End  First / latest loaded", " ↑ at top    Load earlier history", " PgUp/Dn     Within long messages", " q           Sign out"}
+		rows = []string{" Ctrl+V      Voice / devices", " Ctrl+G      Mute live mic", " ↑↓ or j/k   Move", " Ctrl+K      Find chat / start DM", " Esc         Back / keep draft", " i / r       Write / reply", " Ctrl+R      Remove reply", " Ctrl+U      Clear draft", " Ctrl+J      New line", " Enter       Open / send", " m           Read through selection", " Home / End  First / latest loaded", " ↑ at top    Load earlier history", " PgUp/Dn     Within long messages", " q           Sign out"}
 		hint = "Any key to return"
 	} else if m.mode == list || m.mode == search {
 		if m.mode == search {
@@ -272,7 +279,11 @@ func (m *model) render() string {
 	if ansi.StringWidth(header)+ansi.StringWidth(identity)+2 <= w {
 		header = fit(header, w-ansi.StringWidth(identity)) + identity
 	}
-	lines := []string{m.paint(fit(header, w), accent), m.paint(strings.Repeat("─", w), muted)}
+	bar := " Ctrl+V voice · " + m.voice.status()
+	if m.voice.engine != nil || m.voice.pending != nil {
+		bar = " " + m.voice.status() + " · Ctrl+V"
+	}
+	lines := []string{m.paint(fit(header, w), accent), m.paint(fit(bar, w), accent)}
 	for i := range body {
 		line := ""
 		if i < len(rows) {

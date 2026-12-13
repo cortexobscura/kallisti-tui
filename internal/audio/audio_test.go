@@ -1,0 +1,135 @@
+//go:build cgo && (linux || darwin || freebsd)
+
+package audio
+
+import (
+	"encoding/binary"
+	"math"
+	"testing"
+	"time"
+
+	"github.com/gen2brain/malgo"
+)
+
+func requireOpus(t *testing.T) {
+	t.Helper()
+	if err := loadOpus(); err != nil {
+		t.Skip(err)
+	}
+}
+
+func TestRoundTrip(t *testing.T) {
+	requireOpus(t)
+	mic, err := newMicrophone()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mic.close()
+	pcm := make([]byte, frame*4)
+	for i := range frame {
+		sample := float32(0.4 * math.Sin(2*math.Pi*440*float64(i)/rate))
+		binary.NativeEndian.PutUint32(pcm[i*4:], math.Float32bits(sample))
+	}
+	mic.record(nil, pcm[:400], 100)
+	if len(mic.packets) != 0 {
+		t.Fatal("encoded a partial frame")
+	}
+	mic.record(nil, pcm[400:], frame-100)
+	if len(mic.packets) != 1 {
+		t.Fatal("expected one packet")
+	}
+	packet := <-mic.packets
+	render := func(volumes ...int) float64 {
+		e := &Engine{}
+		e.mix.streams = make(map[uint32]*stream)
+		defer e.mix.close()
+		for i, volume := range volumes {
+			e.Play(uint32(i), packet, volume)
+		}
+		out := make([]byte, len(pcm))
+		e.mix.render(out, nil, frame)
+		var energy float64
+		for i := range frame {
+			sample := float64(math.Float32frombits(binary.NativeEndian.Uint32(out[i*4:])))
+			if math.Abs(sample) > 1 || math.IsNaN(sample) {
+				t.Fatal("out of range sample")
+			}
+			energy += sample * sample
+		}
+		e.Play(1, packet, 100)
+		e.Silence()
+		e.mix.render(out, nil, frame)
+		for _, b := range out {
+			if b != 0 {
+				t.Fatal("played stale audio after deafen")
+			}
+		}
+		return energy
+	}
+	full := render(100)
+	if full < 1 || math.Abs(render(50, 50)-full) > 0.01 || math.Abs(render(50)*4-full) > 0.01 || render(0) != 0 {
+		t.Fatalf("unexpected mixed signal, full energy %v", full)
+	}
+	render(200, 200, 200)
+}
+
+func TestVirtualDevices(t *testing.T) {
+	requireOpus(t)
+	ctx, err := malgo.InitContext([]malgo.Backend{malgo.BackendNull}, malgo.ContextConfig{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input, err := ctx.Devices(malgo.Capture)
+	if err != nil || len(input) == 0 {
+		release(ctx)
+		t.Fatalf("missing virtual input: %v", err)
+	}
+	output, err := ctx.Devices(malgo.Playback)
+	if err != nil || len(output) == 0 {
+		release(ctx)
+		t.Fatalf("missing virtual output: %v", err)
+	}
+	if dev, err := start(ctx.Context, malgo.Capture, "missing", nil); err == nil {
+		dev.Uninit()
+		release(ctx)
+		t.Fatal("silently fell back to default microphone")
+	}
+	e, err := openWithContext(ctx, input[0].Name(), output[0].Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	if e.mic != nil {
+		t.Fatal("opening playback started capture")
+	}
+	for range 2 {
+		packets, err := e.Capture()
+		if err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case packet := <-packets:
+			if len(packet) == 0 {
+				t.Fatal("missing opus data")
+			}
+			e.Play(1, packet, 100)
+		case <-time.After(3 * time.Second):
+			t.Fatal("no virtual audio")
+		}
+		e.StopCapture()
+		if _, ok := <-packets; ok {
+			t.Fatal("stale capture packet")
+		}
+	}
+	packets, err := e.Capture()
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.Close()
+	if _, ok := <-packets; ok {
+		t.Fatal("capture continued after close")
+	}
+	if _, err := e.Capture(); err == nil {
+		t.Fatal("reopened closed device")
+	}
+}

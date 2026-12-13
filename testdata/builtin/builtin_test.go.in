@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net/http"
@@ -169,7 +170,7 @@ func runSession(t *testing.T, lobby bool) {
 		t.Fatal("missing voice channel")
 	}
 	voice.Join(ctx, t, general)
-	bob.Join(ctx, t, general)
+	joinVoice(t, ctx, bob, general)
 	inVoice := func(c *session.Chat) bool { ch, ok := b.srv.UserChannel(c.ID()); return ok && ch == general }
 	wait(func() bool { return inVoice(voice) && inVoice(bob) })
 	voice.Speak(ctx, t, 1)
@@ -318,6 +319,13 @@ func runSession(t *testing.T, lobby bool) {
 	if len(notes) != 0 {
 		t.Fatal("unexpected push while online")
 	}
+	// switch from the independent wire peer to two production clients,
+	// then transfer alice's active session to a second device.
+	other := open(solo)
+	defer other.Close()
+	exerciseVoice(t, ctx, only, other, bob, general, lobby)
+	check(other.Close())
+	wait(func() bool { return !b.srv.MayRead(other.ID(), 0) })
 	check(solo.Logout(ctx))
 	revoked(only)
 	wait(offline)
@@ -385,4 +393,124 @@ func runSession(t *testing.T, lobby bool) {
 	}
 	check(current.Logout(ctx))
 	revoked(restricted)
+}
+
+// a single synthetic opus silence frame. no host audio devices are opened.
+var silence = []byte{0xf8, 0xff, 0xfe}
+
+func expectVoice(t *testing.T, ctx context.Context, c *session.Chat, room uint32, muted, deaf bool) {
+	t.Helper()
+	for {
+		v := c.Voice()
+		me, ok := v.Users[v.Self]
+		if ok && me.Room == room && me.Muted == muted && me.Deaf == deaf {
+			return
+		}
+		e, err := c.Next(ctx)
+		if err != nil || e.VoiceDenied || e.Audio != nil {
+			t.Fatalf("waiting for room %d mute=%t deaf=%t, got %+v, denied=%t audio=%t err=%v", room, muted, deaf, me, e.VoiceDenied, e.Audio != nil, err)
+		}
+	}
+}
+
+func expectSilent(t *testing.T, ctx context.Context, c *session.Chat) {
+	t.Helper()
+	if err := c.SendRoomAudio(ctx, c.Voice().Users[c.ID()].Room, 1, silence); !errors.Is(err, session.ErrVoiceInactive) {
+		t.Fatalf("expected inactive voice, got %v", err)
+	}
+}
+
+func joinVoice(t *testing.T, ctx context.Context, c *session.Chat, room uint32) {
+	t.Helper()
+	if c.Voice().Rooms[room] != "General" {
+		t.Fatal("missing general in voice roster")
+	}
+	if err := c.JoinVoice(ctx, room); err != nil {
+		t.Fatal(err)
+	}
+	expectVoice(t, ctx, c, room, true, false)
+	expectSilent(t, ctx, c)
+	if err := c.SetVoice(ctx, false, false); err != nil {
+		t.Fatal(err)
+	}
+	expectVoice(t, ctx, c, room, false, false)
+}
+
+func relayVoice(t *testing.T, ctx context.Context, from, to *session.Chat, seq uint64) {
+	t.Helper()
+	if err := from.SendRoomAudio(ctx, from.Voice().Users[from.ID()].Room, seq, silence); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		e, err := to.Next(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a := e.Audio; a != nil {
+			if a.Sender != from.ID() || a.Sequence != seq || !bytes.Equal(a.Opus, silence) {
+				t.Fatalf("unexpected audio packet %+v", a)
+			}
+			return
+		}
+	}
+}
+
+func exerciseVoice(t *testing.T, ctx context.Context, alice, other, bob *session.Chat, room uint32, lobby bool) {
+	t.Helper()
+	// keep each connection within the built-in server's five state changes
+	// per burst, including the automatic mute at login.
+	expectVoice(t, ctx, other, mumbled.TextOnly, true, true)
+	expectSilent(t, ctx, other)
+	joinVoice(t, ctx, alice, room)
+	relayVoice(t, ctx, alice, bob, 128)
+	relayVoice(t, ctx, bob, alice, 256)
+
+	if err := alice.SetVoice(ctx, true, true); err != nil {
+		t.Fatal(err)
+	}
+	expectVoice(t, ctx, alice, room, true, true)
+	expectSilent(t, ctx, alice)
+	// bob's next packet must not reach a deaf listener. observe the next
+	// delivered sequence after unmuting to detect a leaked packet.
+	if err := bob.SendRoomAudio(ctx, room, 260, silence); err != nil {
+		t.Fatal(err)
+	}
+	if err := bob.SetVoice(ctx, true, false); err != nil {
+		t.Fatal(err)
+	}
+	expectVoice(t, ctx, bob, room, true, false)
+	if err := alice.SetVoice(ctx, false, false); err != nil {
+		t.Fatal(err)
+	}
+	expectVoice(t, ctx, alice, room, false, false)
+	if err := bob.SetVoice(ctx, false, false); err != nil {
+		t.Fatal(err)
+	}
+	expectVoice(t, ctx, bob, room, false, false)
+	relayVoice(t, ctx, bob, alice, 262)
+
+	joinVoice(t, ctx, other, room)
+	expectVoice(t, ctx, alice, mumbled.TextOnly, false, false)
+	expectSilent(t, ctx, alice)
+	relayVoice(t, ctx, other, bob, 512)
+	roster := bob.Voice().Users
+	if _, stale := roster[alice.ID()]; stale || roster[other.ID()].Name != "alice" || roster[other.ID()].Room != room {
+		t.Fatal("voice roster did not follow handoff")
+	}
+	relayVoice(t, ctx, bob, other, 264)
+	if err := other.SetVoice(ctx, true, false); err != nil {
+		t.Fatal(err)
+	}
+	expectVoice(t, ctx, other, room, true, false)
+	expectSilent(t, ctx, other)
+	relayVoice(t, ctx, bob, other, 266)
+	if err := other.LeaveVoice(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// a voice-enabled root offers no silent destination.
+	if lobby {
+		room = 0
+	}
+	expectVoice(t, ctx, other, room, true, true)
+	expectSilent(t, ctx, other)
 }

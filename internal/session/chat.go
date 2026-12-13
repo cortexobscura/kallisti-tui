@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/coder/websocket"
@@ -50,23 +52,28 @@ type Message struct {
 }
 
 type Event struct {
-	Type, Nonce      string
-	Channel, ID      int64
-	IDs              []int64
-	Channels         []Channel
-	Messages         []Message
-	Message          Message
-	More, Back, Gone bool
-	ReadID           int64
-	Reads            map[int64]int64
-	Summary          []Summary
-	Directs          []Direct
-	Members          []Peer
-	Peer             Peer
+	VoiceChanged, VoiceDenied bool         `json:"-"`
+	Audio                     *AudioPacket `json:"-"`
+	Type, Nonce               string
+	Channel, ID               int64
+	IDs                       []int64
+	Channels                  []Channel
+	Messages                  []Message
+	Message                   Message
+	More, Back, Gone          bool
+	ReadID                    int64
+	Reads                     map[int64]int64
+	Summary                   []Summary
+	Directs                   []Direct
+	Members                   []Peer
+	Peer                      Peer
 }
 
 // chat has one reader. writes can run alongside it.
 type Chat struct {
+	voiceMu          sync.RWMutex
+	voice            VoiceState
+	opened           bool
 	ws               *websocket.Conn
 	decoder          decoder
 	id               uint32
@@ -129,17 +136,18 @@ func (s *Session) Open(ctx context.Context) (*Chat, error) {
 			c.pending = append(c.pending, ev)
 		}
 	}
+	c.opened = true
 	return c, nil
 }
 
 func (c *Chat) Next(ctx context.Context) (Event, error) {
-	if len(c.pending) > 0 {
-		e := c.pending[0]
-		c.pending[0] = Event{}
-		c.pending = c.pending[1:]
-		return e, nil
-	}
 	for {
+		if len(c.pending) > 0 {
+			e := c.pending[0]
+			c.pending[0] = Event{}
+			c.pending = c.pending[1:]
+			return e, nil
+		}
 		ev, err := c.read(ctx)
 		if err != nil || ev.Type != "" {
 			return ev, err
@@ -161,8 +169,32 @@ func (c *Chat) read(ctx context.Context) (Event, error) {
 		return Event{}, errors.New("server closed chat")
 	}
 	if kind == websocket.MessageBinary {
-		err = c.decoder.feed(data, func(kind uint16, body []byte) error { return c.handleFrame(ctx, kind, body) })
-		return Event{}, err
+		var ev Event
+		err = c.decoder.feed(data, func(kind uint16, body []byte) error {
+			if kind == udpTunnel {
+				if c.opened && len(c.pending) < 64 {
+					if packet := decodeAudio(body); packet != nil {
+						c.pending = append(c.pending, Event{Type: "audio", Audio: packet})
+					}
+				}
+				return nil
+			}
+			if err := c.handleFrame(ctx, kind, body); err != nil {
+				return err
+			}
+			if c.opened {
+				switch kind {
+				case channelState, channelRemove, userState, userRemove, permissionQuery:
+					ev.Type = "voice"
+					ev.VoiceChanged = true
+				case permissionDenied:
+					ev.Type = "voice"
+					ev.VoiceDenied = true
+				}
+			}
+			return nil
+		})
+		return ev, err
 	}
 	return decodeEvent(data)
 }
@@ -213,26 +245,18 @@ func (c *Chat) handleFrame(ctx context.Context, kind uint16, body []byte) error 
 	switch kind {
 	case reject:
 		return errors.New("mumble login rejected")
-	case userState:
-		if c.id != 0 && !c.silenceConfirmed {
-			id, mute, deaf, err := stateFields(body)
-			if err != nil {
-				return err
-			}
-			if id == c.id && mute && deaf {
-				c.silenceConfirmed = true
-			}
-		}
+	case channelState, channelRemove, userState, userRemove, permissionQuery:
+		return c.updateVoice(kind, body)
 	case serverSync:
-		if c.id != 0 {
+		fields, err := parseFields(body)
+		id := fields[1].value
+		if err != nil || c.id != 0 || id == 0 || id > math.MaxUint32 {
 			return errFrame
 		}
-		id, _, _, err := stateFields(body)
-		if err != nil || id == 0 {
-			return errFrame
-		}
-		c.id = id
-		if c.ws.Write(ctx, websocket.MessageBinary, silence(id)) != nil {
+		c.id = uint32(id)
+		c.voice.Self = c.id
+		c.voice.Lobby = fields[4].value&allowSpeak == 0
+		if c.ws.Write(ctx, websocket.MessageBinary, silence(c.id)) != nil {
 			return ErrDisconnected
 		}
 	}
