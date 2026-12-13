@@ -1,0 +1,33 @@
+# Design notes
+
+Source review against [Kallisti c52d1c8](https://github.com/kallisti-chat/kallisti/tree/c52d1c80e15e38c6c28e8d96c4356aef4c663026). These are proposed client behaviors and source findings. Interoperability still needs a running server.
+
+## Choose the identity first
+
+The [Agent API](https://github.com/kallisti-chat/kallisti/blob/c52d1c80e15e38c6c28e8d96c4356aef4c663026/docs/agent-api.md) offers scoped tokens, paged history, replies, reactions and live SSE. It requires built-in Mumble, marks posts as Bot and has no documented DM or read-marker endpoints. The existing kallisti-go client would fit a read-only channel monitor. Starting there would leave the main human workflow untested.
+
+Use the same session path as the app. Start with the built-in server. An external Murmur deployment has different session replacement behavior and needs separate qualification.
+
+1. Test [QR login](https://github.com/kallisti-chat/kallisti/blob/c52d1c80e15e38c6c28e8d96c4356aef4c663026/server/internal/auth/qr.go) on a trusted terminal. Display a short-lived request for approval on an already signed-in device. Keep the owner secret separate from the QR payload. Test refusal, expiry and session revocation. Evaluate password login for people without a second device.
+2. Follow the [desktop account flow](https://github.com/kallisti-chat/kallisti/blob/c52d1c80e15e38c6c28e8d96c4356aef4c663026/apps/web/src/lib/accounts.ts) and [session subprotocol](https://github.com/kallisti-chat/kallisti/blob/c52d1c80e15e38c6c28e8d96c4356aef4c663026/server/internal/auth/auth.go). Use verified HTTPS and WSS to the same origin. Keep credentials in memory and out of arguments, URLs, logs and error dumps. Treat WebSocket negotiation headers as sensitive.
+3. Mirror the [web connection](https://github.com/kallisti-chat/kallisti/blob/c52d1c80e15e38c6c28e8d96c4356aef4c663026/apps/web/src/lib/connection.svelte.ts) on /ws. Binary Mumble handshake, state and pings share the socket with JSON [chat events](https://github.com/kallisti-chat/kallisti/blob/c52d1c80e15e38c6c28e8d96c4356aef4c663026/server/internal/sidecar/hub.go). Wait for chat ready before requesting history. A plain Mumble text client would miss the persistent chat protocol.
+
+## Two ways a quiet client could surprise people
+
+**Voice ownership.** [Session admission](https://github.com/kallisti-chat/kallisti/blob/c52d1c80e15e38c6c28e8d96c4356aef4c663026/server/internal/mumbled/session.go) gives a second web session text-only status alongside an existing voice session. A first session may enter a remembered channel. A [channel move](https://github.com/kallisti-chat/kallisti/blob/c52d1c80e15e38c6c28e8d96c4356aef4c663026/server/internal/mumbled/textonly.go) can take voice from another device. Never translate selecting a chat into a voice move. Disable audio, request self-mute and self-deafen, and show actual presence. Test both lobby and voice-enabled roots. If silent admission is impossible, propose an upstream explicit text-only connection option before promising it.
+
+**Push delivery.** [Online membership](https://github.com/kallisti-chat/kallisti/blob/c52d1c80e15e38c6c28e8d96c4356aef4c663026/server/internal/mumbled/members.go) includes text-only sessions. [Web Push](https://github.com/kallisti-chat/kallisti/blob/c52d1c80e15e38c6c28e8d96c4356aef4c663026/server/internal/sidecar/push.go) excludes online recipients. A detached tmux session could silence a phone. Make disconnect obvious, offer opt-in idle disconnect and test push before, during and after connection with no other live sessions. Terminal focus alone is unreliable.
+
+## Go implementation sketch
+
+- Keep one Bubble Tea update loop responsible for the screen. Use a single socket reader and serialized writer under a cancellable session. Bound frame sizes and queues. Keep protocol pings independent of terminal rendering.
+- Separate wire decoding from conversation state. Key messages by server, conversation and ID. Reconcile history with live events, retaining edits and deletion tombstones during overlaps. On resync or reconnect, rebuild permissions and summaries, then refresh visible history. Drop stale events from prior connections and purge inaccessible conversations.
+- Use [server read summaries](https://github.com/kallisti-chat/kallisti/blob/c52d1c80e15e38c6c28e8d96c4356aef4c663026/server/internal/sidecar/reads.go). Opening the inbox never marks a channel read. Advance through visible messages only when actively reading, with an explicit catch-up action for uncertain focus. Respect changes from other devices.
+- Give each send a nonce. If the socket drops after writing, reconcile history and reuse that nonce for an explicit retry. Never silently resend under a new ID.
+- Render all remote strings as untrusted text, including names, topics and filenames. Strip terminal controls before styling, measure grapheme display width, and require explicit action to open a link. Avoid persistent transcripts by default.
+
+## What to prove before building the full UI
+
+Use a disposable server, two test accounts and a web client. Pair the terminal, load a private channel, receive a mention, reply once under the correct human identity and verify the read position in the browser. Repeat with the browser already in voice. Check presence from the second account. Stop if the TUI steals voice or appears as a bot.
+
+Then disconnect mid-send, edit and delete messages from the browser, reconnect and verify one copy and correct history. Revoke channel access during a disconnect and ensure cached text disappears. Replay sanitized fixtures through Go tests, including malformed frames, escape sequences, wide characters and narrow screens. Run lint, vet and race tests before live acceptance.
