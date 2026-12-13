@@ -177,6 +177,21 @@ func (m *model) View() tea.View {
 }
 
 func (m *model) render() string {
+	screen := m.screen()
+	if m.command == "" || m.width < 16 || m.height < 7 {
+		return screen
+	}
+	hint := m.command + "▏  Esc cancel"
+	if m.command == quitCommand {
+		hint = "/quit · Enter quit · Esc cancel"
+	}
+	if !m.help && !m.voice.panel && m.mode == search && m.command != quitCommand {
+		return screen
+	}
+	return screen[:strings.LastIndexByte(screen, '\n')+1] + m.paint(fit(hint, m.width), accent)
+}
+
+func (m *model) screen() string {
 	w, h := m.width, m.height
 	if w < 16 || h < 7 {
 		if m.voice.mic != nil {
@@ -201,7 +216,7 @@ func (m *model) render() string {
 	body := h - 4
 	if m.help {
 		title = "Keyboard"
-		rows = []string{" Ctrl+V      Voice / devices", " Ctrl+G      Mute live mic", " ↑↓ or j/k   Move", " Ctrl+K      Find chat / start DM", " Esc         Back / keep draft", " i / r       Write / reply", " Ctrl+R      Remove reply", " Ctrl+U      Clear draft", " Ctrl+J      New line", " Enter       Open / send", " m           Read through selection", " Home / End  First / latest loaded", " ↑ at top    Load earlier history", " PgUp/Dn     Within long messages", " q           Quit"}
+		rows = []string{" Ctrl+V      Voice / devices", " Ctrl+G      Mute live mic", " ↑↓ or j/k   Move", " Ctrl+K      Find chat / start DM", " Esc         Back / keep draft", " i / r       Write / reply", " Ctrl+R      Remove reply", " Ctrl+U      Clear draft", " Ctrl+J      New line", " Enter       Open / send", " m           Read through selection", " Home / End  First / latest loaded", " ↑ at top    Load earlier history", " PgUp/Dn     Within long messages", " /quit Enter Quit from any view"}
 		hint = "Any key to return"
 	} else if m.mode == list || m.mode == search {
 		if m.mode == search {

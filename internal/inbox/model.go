@@ -54,6 +54,7 @@ const (
 )
 
 type model struct {
+	command              string
 	reader               *reader
 	voice                voice
 	ctx                  context.Context
@@ -429,6 +430,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *model) open(r *room, focus mode) tea.Cmd {
+	m.command = ""
 	m.active = r
 	m.mode = focus
 	if r.pending != "" {
