@@ -57,3 +57,39 @@ func TestLoginFailures(t *testing.T) {
 		}
 	}
 }
+
+func TestRecoveryRejectsInvalidInputs(t *testing.T) {
+	token := strings.Repeat("a", 32)
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("unexpected reset request") }))
+	defer srv.Close()
+	valid := srv.URL + "/recover#" + token
+	for _, tc := range []struct{ link, password string }{
+		{"https://other.invalid/recover#" + token, "long enough"},
+		{srv.URL + "/recover?token=" + token, "long enough"},
+		{valid + "x", "long enough"},
+		{valid, "short"},
+		{valid, strings.Repeat("界", 257)},
+	} {
+		_, err := recoverAccount(t.Context(), srv.Client().Transport, srv.URL, tc.link, tc.password)
+		if err == nil || strings.Contains(err.Error(), token) {
+			t.Fatal("invalid reset accepted or token exposed")
+		}
+	}
+}
+
+func TestRecoveryRefusal(t *testing.T) {
+	for _, status := range []int{307, 404, 429} {
+		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.RequestURI() != "/api/recover" {
+				t.Error("unexpected request target")
+			}
+			w.Header().Set("Location", "/redirected")
+			http.Error(w, "private", status)
+		}))
+		_, err := recoverAccount(t.Context(), srv.Client().Transport, srv.URL, srv.URL+"/recover#"+strings.Repeat("x", 32), "private pass")
+		srv.Close()
+		if err == nil || strings.Contains(err.Error(), "private") {
+			t.Fatal("reset refusal accepted or leaked")
+		}
+	}
+}

@@ -13,5 +13,5 @@ cp testdata/builtin/builtin_test.go.in "$tmp/server/cmd/server/tui_test.go"
 cd "$tmp/server"
 unset MUMBLED_SUPERUSER_PASSWORD
 export GOWORK=off
-go test -race -count=1 -timeout=60s -v ./cmd/server ./internal/mumbled ./internal/sidecar \
-  -run '^(TestTUISession|TestTextOnlySessionsNeitherHearNorSpeak|TestOnlineCountsTextOnlySessions|TestTheLobbyDoesNotRestoreTheLastChannel|TestWantsPush|TestPushes)$'
+go test -race -count=1 -timeout=60s -v ./cmd/server ./internal/auth ./internal/mumbled ./internal/sidecar \
+  -run '^(TestTUISession|TestChallenge|TestTextOnlySessionsNeitherHearNorSpeak|TestOnlineCountsTextOnlySessions|TestTheLobbyDoesNotRestoreTheLastChannel|TestWantsPush|TestPushes)$'
