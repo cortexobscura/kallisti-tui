@@ -7,10 +7,13 @@ import (
 	"time"
 
 	"github.com/charmbracelet/x/ansi"
+	"github.com/cortexobscura/kallisti-tui/internal/audio"
 	"github.com/cortexobscura/kallisti-tui/internal/session"
 )
 
 type testSound struct {
+	last                                uint64
+	ends                                int
 	starts, stops, plays, gain, flushes int
 	closed, fail                        bool
 }
@@ -22,10 +25,18 @@ func (s *testSound) Capture() (<-chan []byte, error) {
 	}
 	return make(chan []byte), nil
 }
-func (s *testSound) StopCapture()                      { s.stops++ }
-func (s *testSound) Play(_ uint32, _ []byte, gain int) { s.plays++; s.gain = gain }
-func (s *testSound) Silence()                          { s.flushes++ }
-func (s *testSound) Close()                            { s.closed = true }
+func (s *testSound) StopCapture() { s.stops++ }
+func (s *testSound) Play(_ uint32, sequence uint64, _ []byte, gain int) {
+	s.plays++
+	s.gain = gain
+	s.last = sequence
+}
+func (s *testSound) End(uint32) { s.ends++ }
+func (s *testSound) Stats() audio.Stats {
+	return audio.Stats{JitterMS: 5, DepthMS: 80, Underruns: 1, Drops: 2}
+}
+func (s *testSound) Silence() { s.flushes++ }
+func (s *testSound) Close()   { s.closed = true }
 
 func voiceFixture(t *testing.T) (*model, *testSound) {
 	t.Helper()
@@ -91,12 +102,12 @@ func TestVoiceControls(t *testing.T) {
 	key(m, "j")
 	key(m, "-")
 	packet := &session.AudioPacket{Sender: 11, Opus: []byte{1}}
-	m.voice.play(packet)
+	m.voice.outputPath.play(packet)
 	if s.starts != 0 || s.gain != 90 || !strings.Contains(m.render(), "●") {
 		t.Fatal(m.render())
 	}
-	m.voice.speakers[11] = time.Now().Add(-time.Second)
-	m.voice.expire()
+	m.voice.outputPath.speakers[11] = time.Now().Add(-time.Second)
+
 	if strings.Contains(m.render(), "●") {
 		t.Fatal("stale speaker")
 	}
@@ -116,7 +127,7 @@ func TestVoiceControls(t *testing.T) {
 	ack(m, 1, true, false)
 	key(m, "ctrl+v")
 	key(m, "d")
-	m.voice.play(packet)
+	m.voice.outputPath.play(packet)
 	if s.plays != 1 || s.flushes == 0 {
 		t.Fatal("played after deafen")
 	}

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"runtime"
 	"sync"
+	"time"
 
 	"github.com/gen2brain/malgo"
 )
@@ -158,8 +159,8 @@ func (e *Engine) StopCapture() {
 	e.stop()
 }
 
-func (e *Engine) Play(sender uint32, opus []byte, volume int) {
-	e.mix.enqueue(sender, opus, volume)
+func (e *Engine) Play(sender uint32, sequence uint64, opus []byte, volume int) {
+	e.mix.enqueue(sender, sequence, opus, volume, time.Now())
 }
 
 func (e *Engine) Close() {
@@ -176,9 +177,5 @@ func (e *Engine) Close() {
 }
 
 func (e *Engine) Silence() {
-	e.mix.mu.Lock()
-	defer e.mix.mu.Unlock()
-	for _, s := range e.mix.streams {
-		s.queue = nil
-	}
+	e.mix.reset(false)
 }

@@ -16,12 +16,20 @@ The single WebSocket reader applies Mumble roster deltas and separates binary Op
 
 A voice-enabled root has no guaranteed silent destination. Leave closes devices and requests mute and deafen in place there. With a lobby, leave also requests a move to root. Server rate limits can drop control messages. After five seconds without confirmation, the client closes local audio and requests silence. Reconnecting discards voice state and starts with devices closed.
 
-Native audio uses miniaudio through malgo and loads libopus on demand. Capture sends 20 ms mono frames at 48 kHz. Playback mixes up to 32 independent sender streams with a 120 ms queue limit per stream. Volume adjustments apply to subsequent packets. The activity dot tracks incoming packets, including silence. This version has continuous transmission while unmuted, without echo cancellation or push-to-talk. Terminal key release is unreliable over SSH.
+Native audio uses miniaudio through malgo and loads libopus on demand. Capture sends 20 ms mono frames at 48 kHz. Playback mixes up to 32 independent sender streams. Each has a fixed ring buffer holding up to 300 ms including startup delay. Volume adjustments apply to subsequent packets. The activity dot tracks incoming packets, including silence. This version has continuous transmission while unmuted, without echo cancellation or push-to-talk. Terminal key release is unreliable over SSH.
+
+### Incoming audio timing
+
+The pinned [desktop configuration](https://github.com/kallisti-chat/kallisti/blob/c52d1c80e15e38c6c28e8d96c4356aef4c663026/apps/desktop/src-tauri/tauri.conf.json) builds the web frontend. Its [low buffer preset](https://github.com/kallisti-chat/kallisti/blob/c52d1c80e15e38c6c28e8d96c4356aef4c663026/apps/web/src/lib/voice/buffer.ts) starts with 60 ms and allows 240 ms of extra headroom. The TUI starts at the same 60 ms. At a restart it adds four times the smoothed variation between packet arrival intervals and sender timestamps, up to 140 ms total startup delay. Playback runs at normal speed throughout a continuous stream.
+
+Mumble sequence numbers count 10 ms units. A short gap of up to 60 ms can use Opus loss concealment while the buffer still has audio. An explicit terminator preserves the queued tail and resets sequence tracking. Long pauses start a new stream. Concealment needs a subsequent packet and cannot repair an arbitrary network stall.
+
+One reader feeds the mixer directly and queues up to 32 non-audio events while the terminal is busy. A full queue applies backpressure. Voice state changes wait for the UI to apply ownership and deafen changes before reading further. The device callback reads bounded PCM queues independently of Opus decoding. The voice panel refreshes diagnostics every 250 ms.
 
 ### Voice acceptance
 
-- `go test -race ./internal/audio` exercises a synthetic 440 Hz tone, Opus encoding, decoding, mixing and a virtual device lifecycle. Codec tests skip when libopus is unavailable locally. CI installs it on Linux.
-- `go test -race ./internal/inbox` exercises confirmation, mute, deafen, timeouts, loss of ownership, disconnect and device failure using a test audio backend.
+- `go test -race ./internal/audio` exercises a synthetic 440 Hz tone, Opus encoding, decoding, mixing and a virtual device lifecycle. A virtual clock delivers one second of tone in bursts with a missing packet and checks every 10 ms of decoded output. Codec tests skip when libopus is unavailable locally. CI installs it on Linux.
+- `go test -race ./internal/inbox` exercises confirmation, mute, deafen, timeouts, loss of ownership, disconnect and device failure using a test audio backend. A stalled terminal test routes 100 packets while a chat event waits for display.
 - `make integration` relays synthetic Opus packets both ways using two accounts on the pinned server. A third session takes voice, and the old session loses transmit permission. The fixture covers both root configurations.
 - For physical acceptance, use two accounts with headsets. Confirm each hears only the other, check mute and deafen independently, transfer one account to another device, then disconnect while transmitting. Verify the old microphone closes and stays closed after reconnect. Physical listening quality and OS device permissions require this separate check.
 

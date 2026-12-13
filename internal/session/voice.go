@@ -40,6 +40,7 @@ type VoiceUser struct {
 }
 
 type AudioPacket struct {
+	End      bool
 	Sender   uint32
 	Sequence uint64
 	Opus     []byte
@@ -186,8 +187,8 @@ func decodeAudio(body []byte) *AudioPacket {
 	}
 	f, err := parseFields(body[1:])
 	sender := f[3].value
-	if err != nil || sender == 0 || sender > math.MaxUint32 || len(f[5].data) == 0 || len(f[5].data) > maxOpus {
+	if err != nil || sender == 0 || sender > math.MaxUint32 || (len(f[5].data) == 0 && f[16].value == 0) || len(f[5].data) > maxOpus {
 		return nil
 	}
-	return &AudioPacket{Sender: uint32(sender), Sequence: f[4].value, Opus: slices.Clone(f[5].data)}
+	return &AudioPacket{End: f[16].value != 0, Sender: uint32(sender), Sequence: f[4].value, Opus: slices.Clone(f[5].data)}
 }

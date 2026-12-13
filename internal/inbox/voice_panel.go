@@ -18,6 +18,7 @@ type voiceRow struct {
 }
 
 func (v *voice) rows() []voiceRow {
+	speakers := v.outputPath.active()
 	var rows []voiceRow
 	for id, name := range v.state.Rooms {
 		if id == session.TextOnly || (v.state.Lobby && id == 0) {
@@ -44,7 +45,7 @@ func (v *voice) rows() []voiceRow {
 		for _, id := range byRoom[r.id] {
 			u := v.state.Users[id]
 			prefix := "    "
-			if _, speaking := v.speakers[id]; speaking {
+			if _, speaking := speakers[id]; speaking {
 				prefix = "  ● "
 			}
 			label := fmt.Sprintf("%s%s  %d%%", prefix, oneLine(u.Name), v.volume(id))
@@ -122,6 +123,7 @@ func (m *model) voiceKey(key string) tea.Cmd {
 				step = -10
 			}
 			v.volumes[id] = max(0, min(200, v.volume(id)+step))
+			v.route()
 		}
 	}
 	if v.pending != nil {
@@ -202,6 +204,16 @@ func (m *model) voicePanel(w, h int) string {
 	pos := max(0, min(v.index, len(rows)-1))
 	lines := []string{m.paint(fit(" "+v.status(), w), accent), fit(" i Input   "+deviceName(v.input), w), fit(" o Output  "+deviceName(v.output), w)}
 	count := h - 6
+	if v.engine != nil {
+		stats := v.engine.Stats()
+		line := fmt.Sprintf(" Jitter %d ms · queue %d ms · underruns %d · drops %d", stats.JitterMS, stats.DepthMS, stats.Underruns, stats.Drops)
+		if h >= 8 {
+			lines = append(lines, fit(line, w))
+			count--
+		} else {
+			lines[2] = fit(line, w)
+		}
+	}
 	start := max(0, min(pos-count/2, len(rows)-count))
 	for i := range count {
 		line := ""

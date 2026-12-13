@@ -54,6 +54,7 @@ const (
 )
 
 type model struct {
+	reader               *reader
 	voice                voice
 	ctx                  context.Context
 	chat                 *session.Chat
@@ -75,6 +76,7 @@ type model struct {
 
 func newModel(ctx context.Context, c *session.Chat, server, me string) *model {
 	m := &model{ctx: ctx, chat: c, server: server, me: me, rooms: map[int64]*room{}, members: map[uint32]session.Peer{}, width: 80, height: 24}
+	m.voice.outputPath = &playback{}
 	m.voice.state = c.Voice()
 	m.mention = regexp.MustCompile(`(?i)(?:^|[\s\p{Z}({\[,:])@` + regexp.QuoteMeta(me) + `(?:$|[^\p{L}\p{N}_@.-]|[@.](?:$|[^\p{L}\p{N}]))`)
 	e := c.Initial
@@ -360,7 +362,9 @@ func (m *model) Init() tea.Cmd { return tea.Batch(m.read(), timer()) }
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch v := msg.(type) {
 	case speakerTick:
-		return m, m.voice.expire()
+		if v.engine != nil && v.engine == m.voice.engine {
+			return m, speakerTimer(v.engine)
+		}
 	case voiceTimeout:
 		if v.request == m.voice.pending {
 			m.voice.close()
@@ -388,11 +392,10 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if v.source != m.chat {
 			return m, nil
 		}
-		if v.event.Audio != nil {
-			return m, tea.Batch(m.voice.play(v.event.Audio), m.read())
-		}
 		if v.event.VoiceChanged || v.event.VoiceDenied {
-			return m, tea.Batch(m.syncVoice(m.chat.Voice(), v.event.VoiceDenied), m.read())
+			cmd := m.syncVoice(m.chat.Voice(), v.event.VoiceDenied)
+			m.reader.applied <- struct{}{}
+			return m, tea.Batch(cmd, m.read())
 		}
 		// keep enter pointed at the highlighted conversation when badges reorder.
 		var focus entry
