@@ -13,6 +13,7 @@ import (
 type sound interface {
 	Capture(audio.CaptureOptions) (<-chan audio.Frame, error)
 	Transmitting() bool
+	DeviceLoss() string
 	StopCapture()
 	Play(uint32, uint64, []byte, int)
 	End(uint32)
@@ -32,6 +33,7 @@ type voice struct {
 	target            uint32
 	input, output     string
 	message           string
+	deviceLoss        string
 	engine            sound
 	room              uint32
 	pending           *voiceRequest
@@ -75,6 +77,7 @@ func (m *model) joinVoice(engine sound, room uint32) tea.Cmd {
 	if v.started.IsZero() {
 		v.started = time.Now()
 	}
+	v.deviceLoss = ""
 	v.engine = engine
 	v.room = room
 	v.message = ""

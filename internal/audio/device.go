@@ -52,7 +52,29 @@ func Devices() (inputs, outputs []string, err error) {
 	return inputs, outputs, nil
 }
 
-func start(ctx malgo.Context, kind malgo.DeviceType, name string, data malgo.DataProc) (*malgo.Device, error) {
+// resolve even default devices to explicit ids, so a route change cannot
+// silently choose a new microphone during this join.
+func selectDevice(ctx malgo.Context, kind malgo.DeviceType, name string) (*malgo.DeviceID, error) {
+	devices, err := ctx.Devices(kind)
+	if err != nil {
+		return nil, err
+	}
+	var selected *malgo.DeviceID
+	for _, d := range devices {
+		if (name == "" && d.IsDefault != 0) || (name != "" && d.Name() == name) {
+			if selected != nil {
+				return nil, errors.New("ambiguous audio device")
+			}
+			selected = &d.ID
+		}
+	}
+	if selected == nil {
+		return nil, errors.New("selected audio device unavailable")
+	}
+	return selected, nil
+}
+
+func start(ctx malgo.Context, kind malgo.DeviceType, id *malgo.DeviceID, data malgo.DataProc) (*endpoint, error) {
 	cfg := malgo.DefaultDeviceConfig(kind)
 	cfg.SampleRate = rate
 	cfg.PeriodSizeInFrames = frame
@@ -62,40 +84,39 @@ func start(ctx malgo.Context, kind malgo.DeviceType, name string, data malgo.Dat
 	}
 	side.Format = malgo.FormatF32
 	side.Channels = 1
-	if name != "" {
-		devices, err := ctx.Devices(kind)
-		if err != nil {
-			return nil, err
-		}
-		for _, d := range devices {
-			if d.Name() == name {
-				if side.DeviceID != nil {
-					return nil, errors.New("ambiguous audio device name")
-				}
-				side.DeviceID = d.ID.Pointer()
-				defer C.free(side.DeviceID)
+	side.DeviceID = id.Pointer()
+	defer C.free(side.DeviceID)
+	d := &endpoint{streamHealth: streamHealth{start: time.Now()}}
+	dev, err := malgo.InitDevice(ctx, cfg, malgo.DeviceCallbacks{
+		Stop: func() { d.stopped.Store(true) },
+		Data: func(out, in []byte, n uint32) {
+			d.callback.Lock()
+			defer d.callback.Unlock()
+			if !d.beat() {
+				clear(out)
+				return
 			}
-		}
-		if side.DeviceID == nil {
-			return nil, errors.New("selected audio device unavailable")
-		}
-	}
-	dev, err := malgo.InitDevice(ctx, cfg, malgo.DeviceCallbacks{Data: data})
+			data(out, in, n)
+		},
+	})
 	if err != nil {
 		return nil, err
 	}
+	d.last.Store(int64(time.Since(d.start)))
 	if err = dev.Start(); err != nil {
 		dev.Uninit()
 		return nil, err
 	}
-	return dev, nil
+	d.device = dev
+	return d, nil
 }
 
 type Engine struct {
 	mu                sync.Mutex
 	ctx               *malgo.AllocatedContext
-	input             string
-	playback, capture *malgo.Device
+	input             *malgo.DeviceID
+	closing           sync.WaitGroup
+	playback, capture *endpoint
 	mic               *microphone
 	mix               mixer
 }
@@ -112,10 +133,16 @@ func Open(input, output string) (*Engine, error) {
 }
 
 func openWithContext(ctx *malgo.AllocatedContext, input, output string) (*Engine, error) {
-	var err error
-	e := &Engine{ctx: ctx, input: input}
+	out, err := selectDevice(ctx.Context, malgo.Playback, output)
+	if err != nil {
+		release(ctx)
+		return nil, err
+	}
+	// missing input still permits listening.
+	in, _ := selectDevice(ctx.Context, malgo.Capture, input)
+	e := &Engine{ctx: ctx, input: in}
 	e.mix.streams = make(map[uint32]*stream)
-	e.playback, err = start(ctx.Context, malgo.Playback, output, e.mix.render)
+	e.playback, err = start(ctx.Context, malgo.Playback, out, e.mix.render)
 	if err != nil {
 		release(ctx)
 		return nil, err
@@ -132,11 +159,18 @@ func (e *Engine) Capture(options CaptureOptions) (<-chan Frame, error) {
 	if e.mic != nil {
 		return nil, errors.New("capture already active")
 	}
+	if e.input == nil || e.playback.lost() {
+		return nil, errors.New("audio device unavailable")
+	}
 	mic, err := newMicrophone(options)
 	if err != nil {
 		return nil, err
 	}
-	dev, err := start(e.ctx.Context, malgo.Capture, e.input, mic.record)
+	dev, err := start(e.ctx.Context, malgo.Capture, e.input, func(out, in []byte, n uint32) {
+		if !e.playback.lost() {
+			mic.record(out, in, n)
+		}
+	})
 	if err != nil {
 		mic.close()
 		return nil, err
@@ -147,7 +181,7 @@ func (e *Engine) Capture(options CaptureOptions) (<-chan Frame, error) {
 
 func (e *Engine) stop() {
 	if e.mic != nil {
-		e.capture.Uninit()
+		e.detach(e.capture)
 		e.mic.close()
 		e.capture, e.mic = nil, nil
 	}
@@ -170,10 +204,14 @@ func (e *Engine) Close() {
 		return
 	}
 	e.stop()
-	e.playback.Uninit()
+	e.detach(e.playback)
 	e.mix.close()
-	release(e.ctx)
+	ctx := e.ctx
 	e.ctx = nil
+	go func() {
+		e.closing.Wait()
+		release(ctx)
+	}()
 }
 
 func (e *Engine) Silence() {

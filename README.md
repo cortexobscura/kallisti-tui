@@ -205,6 +205,8 @@ Audio runs on the machine running the TUI. **Over SSH, the input and output belo
 4. A dot marks incoming audio. Select a person and use **+** or **-** to adjust local volume from 0 to 200%. **Esc** returns to chat while voice continues.
 5. Press **l** in the panel to stop audio. Leave before switching rooms or devices. On servers with a lobby, leaving moves you there. When root permits voice, you remain visible in the room with mute and deafen requested. Quit to disconnect.
 
+**If a device stops working**, check the voice bar for **Input lost** or **Output lost**. The client stops local audio and requests mute and deafen when the backend reports a stop or callbacks stall for two seconds. Reconnecting a headset does not resume capture. Press **Ctrl+V**, check **i** and **o**, then rejoin muted and press **m** when ready. If the system default is unavailable or ambiguous, select the device explicitly. Use **Ctrl+G** before unplugging a headset. An OS audio route change that keeps callbacks flowing may be invisible to the client.
+
 If playback cannot open, the client stays in text chat without requesting a transfer. If the microphone fails to open, you can keep listening. Rapid control changes can hit the server’s rate limit. After a five-second confirmation timeout, local audio shuts down. Open the panel to join again. Reconnecting never restarts audio.
 
 #### Voice detection and noise suppression

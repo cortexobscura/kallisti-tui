@@ -12,6 +12,7 @@ import (
 )
 
 type testSound struct {
+	loss                                string
 	capture                             audio.CaptureOptions
 	sending                             bool
 	last                                uint64
@@ -20,6 +21,7 @@ type testSound struct {
 	closed, fail                        bool
 }
 
+func (s *testSound) DeviceLoss() string { return s.loss }
 func (s *testSound) Transmitting() bool { return s.sending }
 func (s *testSound) Capture(options audio.CaptureOptions) (<-chan audio.Frame, error) {
 	s.capture = options
@@ -254,5 +256,41 @@ func TestCaptureControls(t *testing.T) {
 	key(m, "ctrl+g")
 	if strings.Contains(m.render(), "MIC LIVE") {
 		t.Fatal("still live")
+	}
+}
+
+func TestDeviceLossRequiresRejoin(t *testing.T) {
+	for _, reason := range []string{"Input lost", "Output lost"} {
+		t.Run(reason, func(t *testing.T) {
+			m, old := voiceFixture(t)
+			m.joinVoice(old, 1)
+			ack(m, 1, true, false)
+			key(m, "m")
+			ack(m, 1, false, false)
+			key(m, "esc")
+			old.loss = reason
+			_, cmd := m.Update(speakerTick{old})
+			if cmd == nil || !old.closed || old.stops != 1 || m.voice.mic != nil || m.voice.engine != nil || !strings.Contains(m.render(), reason) || strings.Contains(m.render(), "MIC LIVE") {
+				t.Fatal(m.render())
+			}
+			ack(m, 1, false, false)
+			if old.starts != 1 || m.voice.mic != nil {
+				t.Fatal("late unmute resumed capture")
+			}
+			fresh := &testSound{}
+			m.joinVoice(fresh, 1)
+			ack(m, 1, true, false)
+			m.Update(speakerTick{old})
+			if fresh.closed || fresh.starts != 0 || strings.Contains(m.render(), reason) {
+				t.Fatal("stale device event affected new join")
+			}
+			key(m, "ctrl+v")
+			key(m, "m")
+			ack(m, 1, false, false)
+			if fresh.starts != 1 {
+				t.Fatal("explicit recovery failed")
+			}
+			m.voice.close()
+		})
 	}
 }

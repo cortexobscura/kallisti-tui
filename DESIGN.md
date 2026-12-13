@@ -42,6 +42,18 @@ The pinned [desktop configuration](https://github.com/kallisti-chat/kallisti/blo
 
 Mumble sequence numbers count 10 ms units. A short gap of up to 60 ms can use Opus loss concealment while the buffer still has audio. An explicit terminator preserves the queued tail and resets sequence tracking. Long pauses start a new stream. Concealment needs a subsequent packet and cannot repair an arbitrary network stall.
 
+### Device loss and recovery
+
+Resolve device names and current defaults to explicit backend IDs at join. An unavailable input permits listening only. Capture opens on explicit unmute using that join's input ID. Each stream latches a stop notification or a gap of more than two seconds between callbacks. Capture also checks playback health before encoding. The 250 ms voice timer checks the current engine, cancels transmission and closes both routes on loss, then requests server mute and deafen. A stale timer cannot shut down a new join.
+
+A private Linux PipeWire session with a PulseAudio bridge, two virtual devices and a spare reproduced a stale started state after either device disappeared. Removing the input stopped packets. Removing the output left the microphone sending. Native teardown stalled in both baseline runs. The client now disables and drains callbacks before freeing codec state and runs native teardown asynchronously. The context stays allocated until both native devices finish closing. A stuck backend can retain a worker and native resources until process exit.
+
+With the change, separate virtual input and output removal runs detected the missing side. Recreating the devices and explicitly reopening audio allowed capture again after a fresh unmute. These tests exercised the engine with synthetic audio. The inbox tests use fake devices for loss, delayed acknowledgements, stale timers and rejoin.
+
+Physical qualification for #41 remains open on Linux and macOS. With a second listener, repeat input and output removal separately for default and named devices. Check the displayed status against what the listener hears, watch for fallback to another microphone, replug and verify silence until explicit rejoin and unmute. Record OS, backend, device, detection delay and any automatic rerouting. A virtual or aggregate device can keep delivering samples when its underlying hardware changes.
+
+### Incoming speech
+
 Incoming Mumble audio carries delivery context in protobuf field 2. Track it per sender under the playback lock. A terminator, 400 ms of inactivity, removal from the roster or a stopped playback route clears the indicator. Show whispers first, then shouts, then ordinary speech. Unknown contexts stay distinct. Outgoing packets always use target zero in field 1. The server fixture sends a whisper and a shout from a synthetic peer and checks the next room exchange.
 
 One reader feeds the mixer directly and queues up to 32 non-audio events while the terminal is busy. A full queue applies backpressure. Voice state changes wait for the UI to apply ownership and deafen changes before reading further. The device callback reads bounded PCM queues independently of Opus decoding. The voice panel refreshes diagnostics every 250 ms.

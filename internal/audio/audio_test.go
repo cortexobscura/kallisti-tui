@@ -92,8 +92,7 @@ func TestVirtualDevices(t *testing.T) {
 		release(ctx)
 		t.Fatalf("missing virtual output: %v", err)
 	}
-	if dev, err := start(ctx.Context, malgo.Capture, "missing", nil); err == nil {
-		dev.Uninit()
+	if _, err := selectDevice(ctx.Context, malgo.Capture, "missing"); err == nil {
 		release(ctx)
 		t.Fatal("silently fell back to default microphone")
 	}
@@ -261,5 +260,65 @@ func TestContinuousToneUnderJitter(t *testing.T) {
 	}
 	if stats := e.Stats(); stats.Drops != 0 || stats.Underruns != 0 || stats.DepthMS != 0 {
 		t.Fatal(stats)
+	}
+}
+
+func TestDeviceHealth(t *testing.T) {
+	h := streamHealth{start: time.Now()}
+	if !h.beat() || h.lost() {
+		t.Fatal("healthy device marked lost")
+	}
+	h.stopped.Store(true)
+	if h.beat() || !h.lost() {
+		t.Fatal("callback restarted stopped device")
+	}
+	expired := streamHealth{start: time.Now().Add(-2 * stall)}
+	if expired.beat() || !expired.lost() {
+		t.Fatal("stalled stream resumed")
+	}
+}
+
+func TestNativeDeviceStop(t *testing.T) {
+	requireOpus(t)
+	for _, input := range []bool{false, true} {
+		ctx, err := malgo.InitContext([]malgo.Backend{malgo.BackendNull}, malgo.ContextConfig{}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e, err := openWithContext(ctx, "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer e.Close()
+		if _, err := e.Capture(CaptureOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		device, want := e.playback.device, "Output lost"
+		if input {
+			device, want = e.capture.device, "Input lost"
+		}
+		if err := device.Stop(); err != nil {
+			t.Fatal(err)
+		}
+		if got := e.DeviceLoss(); got != want {
+			t.Fatalf("got %q want %q", got, want)
+		}
+		e.Close()
+	}
+}
+
+func TestUnavailableInputKeepsPlayback(t *testing.T) {
+	requireOpus(t)
+	ctx, err := malgo.InitContext([]malgo.Backend{malgo.BackendNull}, malgo.ContextConfig{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := openWithContext(ctx, "missing", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	if _, err := e.Capture(CaptureOptions{}); err == nil || e.mic != nil || e.DeviceLoss() != "" {
+		t.Fatal("missing input changed output or opened fallback")
 	}
 }

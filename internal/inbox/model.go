@@ -460,6 +460,12 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case speakerTick:
 		if v.engine != nil && v.engine == m.voice.engine {
+			if reason := v.engine.DeviceLoss(); reason != "" {
+				m.voice.close()
+				m.voice.deviceLoss = reason
+				m.voice.message = "Check devices · Enter to rejoin muted"
+				return m, m.write(func(c *session.Chat, ctx context.Context) error { return c.SetVoice(ctx, true, true) })
+			}
 			return m, speakerTimer(v.engine)
 		}
 	case voiceTimeout:
