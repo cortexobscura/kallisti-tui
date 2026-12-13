@@ -49,7 +49,16 @@ type Reaction struct {
 	IDs   []uint32
 }
 
+type Thread struct {
+	ID, Channel, Start int64
+	Name               string
+	Replies            int
+	Archived           bool
+	Quote              *Quote
+}
+
 type Message struct {
+	Thread                   *Thread
 	Edited                   int64
 	Reactions                []Reaction
 	Poll, Sticker            *struct{}
@@ -62,6 +71,9 @@ type Message struct {
 }
 
 type Event struct {
+	Thread                    Thread
+	Threads                   []Thread
+	Follows                   []int64
 	Text                      string
 	Reactions                 []Reaction
 	VoiceChanged, VoiceDenied bool         `json:"-"`
@@ -252,7 +264,13 @@ func decodeEvent(data []byte) (Event, error) {
 			return Event{}, errors.New("invalid reaction update")
 		}
 		return Event{Type: header.Type, Channel: update.Channel, ID: update.Message, Reactions: update.Reactions}, nil
-	case "search-results", "ready", "message", "history", "dm", "message-edited", "message-deleted", "messages-deleted":
+	case "follows":
+		var update struct{ Threads []int64 }
+		if json.Unmarshal(data, &update) != nil {
+			return Event{}, errors.New("invalid thread follows")
+		}
+		return Event{Type: header.Type, Follows: update.Threads}, nil
+	case "thread", "thread-deleted", "search-results", "ready", "message", "history", "dm", "message-edited", "message-deleted", "messages-deleted":
 		var ev Event
 		if json.Unmarshal(data, &ev) != nil {
 			return Event{}, errors.New("invalid chat payload")
@@ -340,4 +358,8 @@ func (c *Chat) Delete(ctx context.Context, id int64) error {
 
 func (c *Chat) Search(ctx context.Context, text string) error {
 	return c.write(ctx, map[string]any{"type": "search", "text": text})
+}
+
+func (c *Chat) CreateThread(ctx context.Context, message int64, name string) error {
+	return c.write(ctx, map[string]any{"type": "create-thread", "message": message, "name": name})
 }
