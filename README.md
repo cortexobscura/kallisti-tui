@@ -39,7 +39,7 @@ Check the displayed server before entering your account name and password. The p
 | --- | --- |
 | Use chat without compiling voice support | Run `CGO_ENABLED=0 make build` instead of `make build`. File transfers and previews still work. |
 | Join voice rooms | Build with cgo and a C compiler. Install the [Opus runtime](#voice) on the machine running the client. |
-| Play audio or video attachments | Install mpv on that machine. Video also needs an X11 or Wayland display. |
+| Play audio or video attachments | Install mpv on that machine. Video needs a local macOS desktop or an X11 or Wayland display. |
 | Connect over SSH | Allocate a terminal with `ssh -t`. File paths, the keyring and audio devices belong to the remote host. |
 
 ### Your first conversation
@@ -148,7 +148,7 @@ The sidebar appears at 82 columns. In narrower panes use Esc for the inbox and C
 | JPEG, PNG or GIF up to 16 MiB | A terminal preview using color blocks or plain shading. GIF shows the first frame. Images must fit 16 million pixels and 16,384 pixels per side. |
 | MP3, M4A, Ogg audio, WAV, FLAC, MP4 video or WebM video up to 256 MiB | The optional **mpv** player handles supported codecs. Playback starts after download. |
 
-**Over SSH**, previews appear in your terminal. Uploads, saves and mpv run on the machine running the TUI. Audio needs an output there and video needs an X11 or Wayland display. For local playback, save on the remote host and copy the file to your device. Open only media you trust.
+**Over SSH**, previews appear in your terminal. Uploads, saves and mpv run on the machine running the TUI. Audio needs an output there. Local macOS sessions can open native mpv windows without X11. Over SSH, video requires a display advertised by X11 or Wayland. If playback is unavailable, press **s** in the viewer to save the file. For local playback, save on the remote host and copy the file to your device. Open only media you trust.
 
 **Before sending**, Ctrl+X detaches the last file and keeps the text. **After sending**, selecting your message in history and pressing **x** then **y** deletes the whole message and its attachments.
 
