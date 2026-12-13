@@ -1,3 +1,5 @@
+//go:build !js
+
 package session
 
 import (
@@ -16,11 +18,6 @@ import (
 	"syscall"
 	"time"
 )
-
-type Upload struct {
-	Key, Name, Type, URL, Description string
-	Size                              int64
-}
 
 // transfers have a longer deadline than login and never follow redirects.
 // transport errors may include signed links, so keep them out of the UI.
