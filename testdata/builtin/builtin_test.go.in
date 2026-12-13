@@ -442,37 +442,58 @@ func runSession(t *testing.T, lobby bool) {
 		t.Fatal("missing upload limits")
 	}
 	dir := t.TempDir()
-	src := filepath.Join(dir, "résumé + notes.txt")
-	payload := []byte("attachment from alice\n")
-	check(os.WriteFile(src, payload, 0600))
-	check(only.RequestUpload(ctx))
-	grant := event(only, "upload-token", "")
-	upload, err := only.Upload(ctx, grant.Token, src)
-	check(err)
-	if upload.Key == "" || upload.Name != filepath.Base(src) || upload.Size != int64(len(payload)) {
-		t.Fatal("wrong upload metadata")
+	// tiny synthetic media samples travel in one post alongside a text file.
+	samples := []struct{ name, mime string }{
+		{"résumé + notes.txt", "application/octet-stream"},
+		{"blue.png", "image/png"},
+		{"tone.wav", "audio/wav"},
+		{"pattern.webm", "video/webm"},
 	}
-	check(only.SendFiles(ctx, channel, 0, "", "attachment", []session.Upload{upload}))
+	check(os.WriteFile(filepath.Join(dir, samples[0].name), []byte("attachment from alice\n"), 0600))
+	var uploads []session.Upload
+	for i, sample := range samples {
+		src := filepath.Join("testdata", "tui-media", sample.name)
+		if i == 0 {
+			src = filepath.Join(dir, sample.name)
+		}
+		check(only.RequestUpload(ctx))
+		grant := event(only, "upload-token", "")
+		upload, err := only.Upload(ctx, grant.Token, src)
+		check(err)
+		if upload.Key == "" || upload.Name != sample.name || upload.Type != sample.mime {
+			t.Fatalf("unexpected upload metadata for %s (%s)", sample.name, upload.Type)
+		}
+		uploads = append(uploads, upload)
+	}
+	check(only.SendFiles(ctx, channel, 0, "", "attachment", uploads))
 	posted := event(only, "message", "attachment").Message
 	received := event(bob, "message", "").Message
-	if posted.ID == 0 || received.ID != posted.ID || received.Channel != channel || received.Text != "" || len(received.Uploads) != 1 {
+	if posted.ID == 0 || received.ID != posted.ID || received.Channel != channel || received.Text != "" || len(received.Uploads) != len(samples) {
 		t.Fatal("file-only message not delivered")
-	}
-	file := received.Uploads[0]
-	if file.Name != upload.Name || file.Size != upload.Size || file.Type == "" || file.URL == "" {
-		t.Fatal("wrong live attachment")
-	}
-	dst := filepath.Join(dir, "download")
-	check(bob.Download(ctx, file, dst))
-	downloaded, err := os.ReadFile(dst)
-	check(err)
-	if !bytes.Equal(downloaded, payload) {
-		t.Fatal("downloaded bytes differ")
 	}
 	check(only.History(ctx, channel))
 	messages := event(only, "history", "").Messages
-	if len(messages) == 0 || messages[len(messages)-1].ID != posted.ID || len(messages[len(messages)-1].Uploads) != 1 || messages[len(messages)-1].Uploads[0].Name != file.Name {
-		t.Fatal("attachment missing from history")
+	if len(messages) == 0 || messages[len(messages)-1].ID != posted.ID || len(messages[len(messages)-1].Uploads) != len(samples) {
+		t.Fatal("attachments missing from history")
+	}
+	for i, file := range received.Uploads {
+		upload := uploads[i]
+		if file.Name != upload.Name || file.Size != upload.Size || file.Type != upload.Type || file.URL == "" || messages[len(messages)-1].Uploads[i].Name != file.Name {
+			t.Fatalf("wrong live or historical attachment for %s", upload.Name)
+		}
+		dst := filepath.Join(dir, "copy-"+samples[i].name)
+		check(bob.Download(ctx, file, dst))
+		downloaded, err := os.ReadFile(dst)
+		check(err)
+		src := filepath.Join("testdata", "tui-media", samples[i].name)
+		if i == 0 {
+			src = filepath.Join(dir, samples[i].name)
+		}
+		payload, err := os.ReadFile(src)
+		check(err)
+		if !bytes.Equal(downloaded, payload) {
+			t.Fatalf("downloaded bytes differ for %s", upload.Name)
+		}
 	}
 
 	// switch from the independent wire peer to two production clients,
@@ -546,7 +567,7 @@ func runSession(t *testing.T, lobby bool) {
 	}
 	if !lobby {
 		// an unsigned link must lose access with its channel.
-		if err := restricted.Download(ctx, file, filepath.Join(dir, "denied")); err == nil {
+		if err := restricted.Download(ctx, received.Uploads[0], filepath.Join(dir, "denied")); err == nil {
 			t.Fatal("attachment accessible after channel access revoked")
 		}
 	}
