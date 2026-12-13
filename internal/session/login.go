@@ -16,6 +16,7 @@ type Session struct {
 	Name   string
 	token  string
 	origin string
+	client *http.Client
 }
 
 func (s Session) String() string   { return "session (redacted)" }
@@ -56,5 +57,25 @@ func login(ctx context.Context, transport http.RoundTripper, origin, name, passw
 	if err != nil || len(data) > 65536 || json.Unmarshal(data, &result) != nil || result.Name == "" || result.Token == "" {
 		return nil, errors.New("invalid login response")
 	}
-	return &Session{Name: result.Name, token: result.Token, origin: base}, nil
+	return &Session{Name: result.Name, token: result.Token, origin: base, client: &client}, nil
+}
+
+// logout revokes this login on the server, including its open sockets.
+func (s *Session) Logout(ctx context.Context) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.origin+"/api/logout", bytes.NewBufferString("{}"))
+	if err != nil || s.token == "" {
+		return errors.New("invalid session")
+	}
+	req.Header.Set("Authorization", "Bearer "+s.token)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := s.client.Do(req)
+	if err != nil {
+		return errors.New("logout transport failed")
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		return fmt.Errorf("logout failed (HTTP %d)", resp.StatusCode)
+	}
+	s.token = ""
+	return nil
 }
