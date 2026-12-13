@@ -2,6 +2,10 @@
 
 Source review against [Kallisti c52d1c8](https://github.com/kallisti-chat/kallisti/tree/c52d1c80e15e38c6c28e8d96c4356aef4c663026). The session experiment below exercises this revision locally. The inbox and voice controls use the same pinned protocol.
 
+## CI status in the README
+
+Each badge uses the Shields check-runs endpoint for `main`. Its `nameFilter` must match the job name from the [CI matrix](.github/workflows/check.yml). If a target changes, update the filter and confirm the result against the corresponding job in GitHub Actions. All five badges link to the same workflow because the jobs run together. The integration badge covers the pinned server revision. Nightly compatibility has its own schedule and run history.
+
 ## Tracking upstream compatibility
 
 The push and pull request workflow uses the pinned revision above. A separate scheduled workflow checks out `kallisti-chat/kallisti` at `main`, verifies the resolved commit against the checkout and passes that SHA to the same `make integration` fixture. An empty or invalid override fails. The fixture checks that all selected top-level tests passed because Go can return success when a test name no longer matches.
