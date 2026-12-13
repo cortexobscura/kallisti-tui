@@ -32,7 +32,7 @@ func TestEditSeparateFromDraft(t *testing.T) {
 		t.Fatal("optimistic edit")
 	}
 	old := m.action
-	m.receive(session.Event{Type: "error"})
+	m.receive(session.Event{Type: "error", Refusal: session.Refusal{RequestID: old.requestID, EditMessage: old.target.ID}})
 	if m.action.pending || m.action.value != "corrected\ntext" {
 		t.Fatal("refusal lost edit")
 	}

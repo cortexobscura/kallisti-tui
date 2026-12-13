@@ -2,6 +2,7 @@ package inbox
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
 	"slices"
 	"strings"
@@ -13,15 +14,16 @@ import (
 )
 
 type messageAction struct {
-	key     string
-	target  session.Message
-	value   string
-	cursor  int
-	choices []string
-	index   int
-	pending bool
-	emoji   string
-	add     bool
+	requestID, status string
+	key               string
+	target            session.Message
+	value             string
+	cursor            int
+	choices           []string
+	index             int
+	pending           bool
+	emoji             string
+	add               bool
 }
 
 type actionTimeout struct{ action *messageAction }
@@ -177,7 +179,9 @@ func (m *model) actionKey(key, text string) tea.Cmd {
 			m.action = nil
 			return nil
 		}
-		write = func(c *session.Chat, ctx context.Context) error { return c.Edit(ctx, msg.ID, value) }
+		requestID := rand.Text()
+		a.requestID = requestID
+		write = func(c *session.Chat, ctx context.Context) error { return c.Edit(ctx, msg.ID, value, requestID) }
 	case "+":
 		switch key {
 		case "left", "up", "right", "down":
@@ -212,6 +216,7 @@ func (m *model) actionKey(key, text string) tea.Cmd {
 	// use a new identity for each attempt so a previous timeout cannot cancel a retry.
 	attempt := *a
 	attempt.pending = true
+	attempt.status = ""
 	m.action = &attempt
 	return tea.Batch(m.write(write), tea.Tick(8*time.Second, func(time.Time) tea.Msg { return actionTimeout{&attempt} }))
 }
@@ -224,7 +229,7 @@ func (m *model) actionEvent(e session.Event) {
 	target := a.target
 	switch e.Type {
 	case "error":
-		if a.pending && e.Nonce == "" {
+		if a.pending && e.Nonce == "" && a.requestID != "" && e.Refusal.RequestID == a.requestID && e.Refusal.EditMessage == target.ID {
 			a.pending = false
 		}
 	case "message-deleted", "messages-deleted":
@@ -251,6 +256,9 @@ func (m *model) actionEvent(e session.Event) {
 func (m *model) actionFooter(w int) (string, string) {
 	a := m.action
 	if a.pending {
+		if a.status != "" {
+			return a.status, "Esc dismiss"
+		}
 		return "Waiting for server…", "Esc dismiss"
 	}
 	var line, hint string

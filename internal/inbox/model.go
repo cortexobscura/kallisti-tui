@@ -15,6 +15,8 @@ import (
 
 type room struct {
 	mirror                uint32
+	historyAttempt        *historyTimeout
+	sendAttempt           *sendTimeout
 	files                 []session.Upload
 	thread                *session.Thread
 	reactionChanges       map[int64][]session.Reaction
@@ -398,18 +400,7 @@ func (m *model) receive(e session.Event) tea.Cmd {
 			}
 		}
 	case "error":
-		m.notice = "Request refused"
-		m.waiting = nil
-		for _, r := range m.rooms {
-			if e.Nonce != "" && r.pending == e.Nonce {
-				r.uncertain = false
-				r.pending = ""
-				m.notice = "Send refused · draft kept"
-			}
-			if e.Nonce == "" {
-				r.loading = false
-			}
-		}
+		m.refused(e)
 	case "ready":
 		return m.interrupt(session.ErrRefresh)
 	}
@@ -434,6 +425,26 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case fileResult:
 		m.finishFile(v)
+	case *historyTimeout:
+		m.historyExpired(v)
+	case *sendTimeout:
+		if r := m.rooms[v.channel]; r != nil && r.sendAttempt == v && r.pending == v.nonce {
+			r.uncertain = true
+			if m.active == r && m.mode == compose {
+				m.mode = browse
+			}
+		}
+	case dmTimeout:
+		if v.peer == m.waiting {
+			m.waiting = nil
+			m.notice = "DM request timed out · try again"
+		}
+	case *searchTimeout:
+		if f := &m.find; f.pending && f.attempt == v && f.query == v.query {
+			f.pending = false
+			f.changes = nil
+			f.status = "Search timed out · Enter retries"
+		}
 	case tokenTimeout:
 		if m.file == v.prompt && v.prompt.waiting {
 			m.closeFile()
@@ -526,8 +537,7 @@ func (m *model) open(r *room, focus mode) tea.Cmd {
 	if r.loaded || r.loading {
 		return nil
 	}
-	r.loading = true
-	return m.write(func(c *session.Chat, ctx context.Context) error { return c.History(ctx, r.id) })
+	return m.loadHistory(r, 0)
 }
 
 func (m *model) send(r *room) tea.Cmd {
@@ -557,7 +567,8 @@ func (m *model) transmit(r *room) tea.Cmd {
 	nonce, text, reply, files := r.pending, r.draft, r.reply, slices.Clone(r.files)
 	r.uncertain = false
 	m.notice = "Sending…"
-	return m.write(func(c *session.Chat, ctx context.Context) error {
+	r.sendAttempt = &sendTimeout{r.id, nonce}
+	return tea.Batch(m.write(func(c *session.Chat, ctx context.Context) error {
 		return c.SendFiles(ctx, r.id, reply, text, nonce, files)
-	})
+	}), deadline(r.sendAttempt))
 }
