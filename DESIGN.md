@@ -77,21 +77,31 @@ The issue #2 fixture runs the real built-in server, account service, WebSocket b
 
 The server chooses channel membership before the client receives ServerSync. Self-mute and self-deafen cannot prevent membership or guarantee invisible admission. A guaranteed text-only first login needs upstream support. Treat voice-enabled roots as an explicit presence decision during onboarding. Offer disconnect to restore offline push eligibility when this is the last session.
 
-The server fixture opens no audio devices and tests packet delivery only. It does not test a phone, a push provider, an external Murmur server or long-running operation. The keyboard inbox now sends keepalives, synchronizes read marks and signs out on quit. See the interrupted session handling below for reconnect behavior.
+The server fixture opens no audio devices and tests packet delivery only. It does not test a phone, a push provider, an external Murmur server or long-running operation. The keyboard inbox now sends keepalives, synchronizes read marks and signs out one-shot sessions on quit. See the interrupted session handling below for reconnect behavior.
 
 ## Standalone authentication
 
-The terminal uses `POST /api/login` and requests a native session token. Password entry and recovery use hidden terminal prompts. The client validates the HTTPS origin before prompting, refuses redirects and discards server error bodies. It attempts logout with a separate timeout even when opening chat fails. A killed process or failed logout may leave a server session alive.
+The terminal uses `POST /api/login` and requests a native session token. Password entry and recovery use hidden terminal prompts. The client validates the HTTPS origin before prompting, refuses redirects and discards server error bodies. For one-shot commands it attempts logout with a separate timeout even when opening chat fails. A killed process or failed logout may leave a server session alive.
 
 [Upstream challenges](https://github.com/kallisti-chat/kallisti/blob/c52d1c80e15e38c6c28e8d96c4356aef4c663026/server/internal/auth/challenge.go) apply to new accounts and guests. The integration fixture enables the hard signup challenge and exercises existing accounts. A rate limit ends the attempt without automatic retries.
 
 A recovery link must match the selected origin and `/recover#` followed by a 32-character URL-safe token. Only the token and new password enter the JSON body sent to `/api/recover`. The fixture checks that an open socket is revoked, the link cannot be reused, the old password fails and the replacement password opens a fresh chat session. No recovery request is retried automatically.
 
+### Saved sessions and server profiles
+
+A profile maps a short name to a validated HTTPS origin. A saved profile also carries a random keyring identifier. The local JSON file contains no account name, password or bearer token. A file lock serializes profile changes. Writes use a private temporary file and rename it into place. Chat releases the lock before opening a network session.
+
+Only an explicit `login NAME` saves a credential. The keyring lookup includes the profile name, origin and random identifier. The credential repeats its issuing origin so changing the destination cannot forward a bearer token. If saving fails, the client attempts to revoke the new session. No file-based secret fallback is available.
+
+On resume, `GET /api/me` checks the token and supplies the current account name before the WebSocket handshake. The pinned [authentication service](https://github.com/kallisti-chat/kallisti/blob/c52d1c80e15e38c6c28e8d96c4356aef4c663026/server/internal/auth/auth.go) uses a 30-day session lifetime. A 401 allows an explicit login to replace the stale credential. Network failures, redirects and malformed responses retain it. Quitting closes the socket and local devices. Explicit logout revokes the server session before deleting the credential. Local forget skips revocation.
+
+The integration fixture restores a serialized session into a fresh client, verifies the account, opens chat and confirms rejection after logout. CLI tests isolate profile storage and use a mock keyring. They cover credential isolation, failed writes, expiry, retrying logout and local forget.
+
 ## Keyboard inbox
 
 Explicitly opening a room focuses its composer. The draft accepts input while history loads, but sending needs a fresh page and a visible reply target. A pending send locks the draft until acknowledgement. Automatic recovery returns to browsing so the user can inspect history before deciding whether to retry.
 
-The `chat` command shares the login and logout lifecycle of the one-shot account check. Bubble Tea runs a single update loop with one outstanding socket read. A ten-second timer sends Mumble pings. During startup the session buffers up to 64 events while waiting for chat readiness and mute confirmation.
+One-shot `chat` shares the login and logout lifecycle of the one-shot account check. Bubble Tea runs a single update loop with one outstanding socket read. A ten-second timer sends Mumble pings. During startup the session buffers up to 64 events while waiting for chat readiness and mute confirmation.
 
 Room state is keyed by channel ID, including DMs. The initial inbox uses server read marks, mention counts and DM peers. Live replies and mentions update badges. A DM announcement can precede every incoming message, so only a matching user-initiated request changes focus. Marking read is explicit and waits for the server echo. Partial read changes can leave the mention count approximate when older history is unloaded.
 

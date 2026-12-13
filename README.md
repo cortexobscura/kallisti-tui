@@ -19,6 +19,31 @@ make build
 
 Check the displayed server before entering your account name and hidden password. Use `chat` for the interactive inbox. For a quick connection check, `./bin/kallisti-tui login https://chat.example.org` lists channels and signs out. Both commands request mute and deafen and attempt to revoke their login on exit. Server policy can restore an old voice channel before mute takes effect. While connected, this session may pause mobile push. Account and channel names can remain in terminal scrollback.
 
+### Server profiles and persistent login
+
+Create a profile once. A profile gives an HTTPS server a short name. You can use different names for separate accounts on the same server.
+
+```sh
+./bin/kallisti-tui profile add work https://chat.example.org
+./bin/kallisti-tui login work
+./bin/kallisti-tui chat work
+```
+
+**Only `login work` saves a session.** Check the server shown before entering your password. The OS keyring holds the session token. The client never saves your password. Quit with **q** or **Ctrl+C** and run `chat work` to return without typing credentials. Use `chat` alone to pick a profile by name. A saved login never restarts your audio devices.
+
+| Command | Result |
+| --- | --- |
+| `profile list` | Show names, origins and whether a login is saved locally |
+| `chat work` without a saved login | Prompt for a one-shot login and sign out on exit |
+| `login work` | Check an existing login or prompt if it expired or was revoked |
+| `logout work` | Revoke the session, remove its keyring entry and keep the profile |
+| `profile forget work` | Delete only the local credential. The server session may remain valid |
+| `profile remove work` | Delete a signed-out profile |
+
+The pinned server issues 30-day sessions. Run `login work` again when one expires. If logout fails to reach the server, retry it later. Use `profile forget` only if you accept losing local access to that session, then review active sessions on the server.
+
+Profile metadata lives in `kallisti-tui/profiles.json` under your user configuration directory (normally `~/.config` on Linux). The keyring is on the machine running the client. On Linux, saving a login requires an unlocked Secret Service keyring. On shared machines or over SSH, skip the login step and use a signed-out profile or `chat https://chat.example.org` for a one-shot session. There is no plaintext token fallback.
+
 ### Recover an existing account
 
 **Recovery changes the password and ends all existing sessions.** Request a fresh recovery link from your server administrator. Run the command with the server origin alone.
@@ -29,7 +54,7 @@ Check the displayed server before entering your account name and hidden password
 
 Paste the full link into the hidden prompt, then enter the new password twice (8–256 characters). The link must match the exact server origin. Successful recovery logs out the replacement session without opening chat. Use `login` to reconnect. If a request times out, try signing in with the new password before asking for another link. If logout is unconfirmed, review active sessions on the server.
 
-The client keeps credentials in memory. Never pass a password or recovery link on the command line. Press Ctrl+C at a prompt to cancel. Signup, guest accounts, federated sign-in and QR pairing are outside this version.
+Recovery never saves its replacement session. Never pass a password or recovery link on the command line. Press Ctrl+C at a prompt to cancel. Signup, guest accounts, federated sign-in and QR pairing are outside this version.
 
 ## Keyboard inbox
 
@@ -51,10 +76,10 @@ Start with unread direct messages and mentions, followed by other unread convers
 | Composer | Ctrl+R / Ctrl+U | Remove the reply target / clear the draft and reply |
 | Composer | Esc | Keep the draft and switch to history for j/k navigation |
 | History or search | Esc | Go back |
-| Inbox or history | ? / q | Help / sign out |
+| Inbox or history | ? / q | Help / quit |
 | Chat | Ctrl+V | Open the voice panel without losing the draft |
 | Anywhere | Ctrl+G | Mute a live microphone or cancel a pending unmute |
-| Anywhere | Ctrl+C | Quit and attempt logout |
+| Anywhere | Ctrl+C | Quit (saved logins remain active) |
 
 Opening a channel or DM focuses the composer. You can type while history loads. If history is still loading, press Enter again once it arrives to send. After sending, wait for confirmation before typing the next message. Esc switches to history and a second Esc returns to the inbox. Reconnected conversations open in history mode for review.
 
@@ -89,7 +114,7 @@ Jitter and queue show the highest current values across active speakers. Counter
 
 ### Interrupted chats
 
-When the connection drops or the server requests a refresh, the inbox hides previous content and reconnects using the existing login. The client waits 1, 2, 4, 8 and 16 seconds between attempts. After five failures press **R** to try again or **q** to sign out. A revoked session ends the client. Sign in again to continue.
+When the connection drops or the server requests a refresh, the inbox hides previous content and reconnects using the existing login. The client waits 1, 2, 4, 8 and 16 seconds between attempts. After five failures press **R** to try again or **q** to quit. A revoked session ends the client. Sign in again to continue.
 
 The inbox reloads channels, DMs, unread counts and the active conversation from the server. Scroll position resets. Press **i** to resume a draft in a conversation you can still access. If the original reply target is outside the loaded page, load older history or use Ctrl+R in the composer to detach it.
 

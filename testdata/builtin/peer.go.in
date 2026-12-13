@@ -76,3 +76,11 @@ func RecoverTLS(ctx context.Context, tr http.RoundTripper, origin, link, passwor
 func (c *Chat) Request(ctx context.Context, request map[string]any) error {
 	return c.write(ctx, request)
 }
+
+func RestoreTLS(tr http.RoundTripper, origin, secret string) (*Session, error) {
+	s, err := Restore(origin, secret)
+	if err == nil {
+		s.client = sessionClient(tr)
+	}
+	return s, err
+}
