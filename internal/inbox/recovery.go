@@ -141,6 +141,7 @@ func (m *model) restore(v connected) tea.Cmd {
 		return m.reconnect()
 	}
 	next := newModel(m.ctx, v.chat, m.server, m.me)
+	m.roles, m.restrictions = next.roles, next.restrictions
 	m.voice = next.voice
 	m.chat = v.chat
 	m.detach = v.detach

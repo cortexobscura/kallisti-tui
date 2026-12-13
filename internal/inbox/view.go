@@ -308,6 +308,9 @@ func (m *model) screen() string {
 			}
 			status = "> " + before + "▏" + after
 		}
+		if m.readOnly(r) {
+			title = "Read-only · " + title
+		}
 		if m.action != nil {
 			status, hint = m.actionFooter(w)
 		}

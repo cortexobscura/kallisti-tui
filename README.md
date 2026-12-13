@@ -232,6 +232,8 @@ Jitter and queue show the highest current values across active speakers. Counter
 
 ### Interrupted chats
 
+Channel edits and membership changes update the inbox while you stay connected. If you lose access, the channel and its threads disappear along with their drafts, and the client stops transfers or playback in that conversation. Other conversations and voice stay open. A read-only channel keeps your draft until you can post again or discard it.
+
 When the connection drops or the server requests a refresh, the inbox hides previous content and reconnects using the existing login. The client waits 1, 2, 4, 8 and 16 seconds between attempts. After five failures press **R** to try again or **q** to quit. A revoked session ends the client. Sign in again to continue.
 
 The inbox reloads channels, DMs, unread counts and the active conversation from the server. Scroll position resets. Press **i** to resume a draft in a conversation you can still access. If the original reply target is outside the loaded page, load older history or use Ctrl+R in the composer to detach it.

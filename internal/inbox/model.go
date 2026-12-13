@@ -14,6 +14,7 @@ import (
 )
 
 type room struct {
+	mirror                uint32
 	files                 []session.Upload
 	thread                *session.Thread
 	reactionChanges       map[int64][]session.Reaction
@@ -57,6 +58,8 @@ const (
 )
 
 type model struct {
+	roles                session.Roles
+	restrictions         []session.Restriction
 	file                 *filePrompt
 	starts               map[int64]*room
 	follows              map[int64]bool
@@ -89,8 +92,9 @@ func newModel(ctx context.Context, c *session.Chat, server, me string) *model {
 	m.voice.state = c.Voice()
 	m.mention = regexp.MustCompile(`(?i)(?:^|[\s\p{Z}({\[,:])@` + regexp.QuoteMeta(me) + `(?:$|[^\p{L}\p{N}_@.-]|[@.](?:$|[^\p{L}\p{N}]))`)
 	e := c.Initial
+	m.roles, m.restrictions = e.Roles, e.ReadOnly
 	for _, ch := range c.Channels {
-		m.add(ch.ID, "#"+ch.Name, false)
+		m.add(ch.ID, "#"+ch.Name, false).mirror = ch.Mumble
 	}
 	for _, dm := range e.Directs {
 		m.add(dm.Channel, "@"+dm.Peer.Name, true).peerID = dm.Peer.ID
@@ -233,6 +237,12 @@ func (m *model) receive(e session.Event) tea.Cmd {
 	}
 	r := m.rooms[e.Channel]
 	switch e.Type {
+	case "channels":
+		return m.updateChannels(e)
+	case "roles":
+		m.roles = e.Roles
+	case "read-only":
+		m.restrictions = e.ReadOnly
 	case "follows":
 		m.setFollows(e.Follows)
 	case "thread":
@@ -532,12 +542,18 @@ func (m *model) send(r *room) tea.Cmd {
 	if (strings.TrimSpace(r.draft) == "" && len(r.files) == 0) || r.pending != "" {
 		return nil
 	}
-	r.pending = rand.Text()
-	r.sentAt = time.Now()
 	return m.transmit(r)
 }
 
 func (m *model) transmit(r *room) tea.Cmd {
+	if m.readOnly(r) {
+		m.notice = "Read-only channel · draft kept"
+		return nil
+	}
+	if r.pending == "" {
+		r.pending = rand.Text()
+		r.sentAt = time.Now()
+	}
 	nonce, text, reply, files := r.pending, r.draft, r.reply, slices.Clone(r.files)
 	r.uncertain = false
 	m.notice = "Sending…"

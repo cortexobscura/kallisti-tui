@@ -18,8 +18,9 @@ var (
 )
 
 type Channel struct {
-	ID   int64
-	Name string
+	Mumble uint32
+	ID     int64
+	Name   string
 }
 
 type Peer struct {
@@ -70,6 +71,8 @@ type Message struct {
 }
 
 type Event struct {
+	Roles                     Roles
+	ReadOnly                  []Restriction
 	Token                     string
 	UploadMax                 int64
 	MaxUploads                int
@@ -182,7 +185,9 @@ func decodeEvent(data []byte) (Event, error) {
 		return Event{}, errors.New("invalid chat event")
 	}
 	switch header.Type {
-	case "resync", "channels", "private", "roles", "read-only":
+	case "channels", "private", "roles", "read-only":
+		return decodeAccess(header.Type, data)
+	case "resync":
 		return Event{}, ErrRefresh
 	case "error":
 		return Event{Type: "error", Nonce: header.Nonce}, nil

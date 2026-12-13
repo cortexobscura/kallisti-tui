@@ -150,7 +150,15 @@ func (m *model) findEvent(e session.Event) tea.Cmd {
 			}
 		}
 		f.pending = false
-		f.results = slices.Clone(e.Messages[:min(25, len(e.Messages))])
+		f.results = nil
+		for _, hit := range e.Messages {
+			if m.rooms[hit.Channel] != nil {
+				f.results = append(f.results, hit)
+				if len(f.results) == 25 {
+					break
+				}
+			}
+		}
 		f.status = ""
 		for _, change := range f.changes {
 			f.apply(change)

@@ -128,6 +128,10 @@ func (m *model) actionKey(key, text string) tea.Cmd {
 		return nil
 	}
 	m.notice = ""
+	if key == "enter" && (a.key == "t" || a.key == "e") && m.readOnly(m.active) {
+		m.notice = "Read-only channel"
+		return nil
+	}
 	var write func(*session.Chat, context.Context) error
 	switch a.key {
 	case "x":

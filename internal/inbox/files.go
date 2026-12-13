@@ -40,6 +40,10 @@ func fileLabel(u session.Upload) string {
 func (m *model) startFile(upload bool) {
 	p := &filePrompt{}
 	if upload {
+		if m.readOnly(m.active) {
+			m.notice = "Read-only channel"
+			return
+		}
 		if m.chat.Initial.UploadMax <= 0 || m.chat.Initial.MaxUploads <= 0 {
 			m.notice = "Uploads unavailable"
 			return
@@ -119,6 +123,10 @@ func (m *model) fileKey(key, text string) tea.Cmd {
 		}
 		if len(p.message.Uploads) > 0 {
 			return m.transfer("")
+		}
+		if m.readOnly(m.active) {
+			m.notice = "Read-only channel"
+			return nil
 		}
 		p.stopSearch()
 		p.waiting = true

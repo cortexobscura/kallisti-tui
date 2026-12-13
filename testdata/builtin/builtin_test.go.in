@@ -554,7 +554,21 @@ func runSession(t *testing.T, lobby bool) {
 	if len(channels) != 1 || channels[0].ID != channel || channels[0].Mumble == 0 {
 		t.Fatal("missing text mirror")
 	}
+	// a connected reader receives a filtered snapshot on the same socket.
+	observer := open(current)
+	defer observer.Close()
+	check(b.srv.SetReadOnlyChannel(admin.ID(), channels[0].Mumble, true, nil))
+	if rules := event(observer, "read-only", "").ReadOnly; len(rules) != 1 || rules[0].Channel != channels[0].Mumble {
+		t.Fatal("missing live posting restriction")
+	}
 	check(b.srv.SetPrivate(admin.ID(), channels[0].Mumble, true, nil))
+	update := event(observer, "channels", "")
+	if len(update.Channels) != 0 || len(update.Threads) != 0 {
+		t.Fatal("revoked content in live snapshot")
+	}
+	event(observer, "private", "")
+	event(observer, "read-only", "")
+	check(observer.Close())
 	restricted := open(current)
 	defer restricted.Close()
 	if len(restricted.Initial.Threads) != 0 {

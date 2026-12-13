@@ -87,11 +87,8 @@ func TestMessageFinderStaleAndLive(t *testing.T) {
 func TestMessageFinderPreview(t *testing.T) {
 	m := fixture(t)
 	m.width, m.height = 16, 7
-	findResults(t, m, session.Message{ID: 13, Channel: 999, Text: "\x1b[2J\n" + strings.Repeat("界", 120) + "\nEND"})
-	m.findKey("enter", "")
-	if !m.find.open || m.rooms[999] != nil {
-		t.Fatal("unexpected thread opened")
-	}
+	findResults(t, m, session.Message{ID: 13, Channel: 1, Text: "\x1b[2J\n" + strings.Repeat("界", 120) + "\nEND"})
+
 	for range 40 {
 		m.findKey("pgdown", "")
 	}
