@@ -3,9 +3,10 @@ package session
 import (
 	"encoding/json"
 	"strings"
+	"unicode"
 )
 
-// refusal retains correlation data without keeping echoed drafts or server text.
+// refusal retains correlation data and a display reason without keeping the draft field.
 type Refusal struct {
 	AccessDenied              bool `json:"-"`
 	About, Request, RequestID string
@@ -46,6 +47,12 @@ func decodeRefusal(data []byte, nonce string) Event {
 		e.Refusal.Reason = "Reply unavailable · Ctrl+R to detach"
 	case wire.Message == "unknown upload":
 		e.Refusal.Reason = "Attachment unavailable · remove and reattach"
+	default:
+		if strings.IndexFunc(wire.Message, func(r rune) bool {
+			return !unicode.IsGraphic(r)
+		}) == -1 {
+			e.Refusal.Reason = strings.TrimSpace(wire.Message)
+		}
 	}
 	return e
 }

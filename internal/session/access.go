@@ -25,9 +25,16 @@ func decodeAccess(kind string, data []byte) (Event, error) {
 	e := Event{Type: kind}
 	switch kind {
 	case "channels":
-		if json.Unmarshal(data, &e) != nil || e.Channels == nil || e.Threads == nil {
+		// a server with no text channels sends null. an omitted list is incomplete.
+		var snapshot struct {
+			Channels json.RawMessage
+			Threads  []Thread
+		}
+		if json.Unmarshal(data, &snapshot) != nil || snapshot.Threads == nil ||
+			json.Unmarshal(snapshot.Channels, &e.Channels) != nil {
 			return Event{}, ErrRefresh
 		}
+		e.Threads = snapshot.Threads
 		seen := make(map[int64]bool, len(e.Channels))
 		for _, ch := range e.Channels {
 			if ch.ID <= 0 || ch.Name == "" || seen[ch.ID] {
