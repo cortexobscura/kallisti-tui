@@ -63,6 +63,7 @@ const (
 )
 
 type model struct {
+	revealed             int64
 	roles                session.Roles
 	restrictions         []session.Restriction
 	file                 *filePrompt
@@ -350,6 +351,9 @@ func (m *model) receive(e session.Event) tea.Cmd {
 			}
 		}
 	case "message-edited":
+		if m.revealed == e.Message.ID {
+			m.revealed = 0
+		}
 		if r = m.rooms[e.Message.Channel]; r != nil {
 			if r.loading {
 				delete(r.reactionChanges, e.Message.ID)
@@ -541,6 +545,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m *model) open(r *room, focus mode) tea.Cmd {
 	m.closeFile()
+	m.revealed = 0
 	m.command = ""
 	m.active = r
 	m.mode = focus

@@ -79,6 +79,10 @@ func (m *model) startAction(key string) {
 			m.notice = "Polls and stickers cannot be edited"
 			return
 		}
+		if m.revealed != msg.ID && spoilerSpan.MatchString(msg.Text) {
+			m.notice = "Press v to reveal spoilers before editing"
+			return
+		}
 		a.value = clean(msg.Text)
 		a.cursor = len(a.value)
 	case "+":
@@ -257,7 +261,7 @@ func (m *model) actionFooter(w int) (string, string) {
 		if n := len(a.target.Uploads); n > 0 {
 			label += fmt.Sprintf(" and %d file(s)", n)
 		}
-		line = label + "? " + oneLine(a.target.Text)
+		line = label + "? " + oneLine(concealed(a.target.Text))
 		hint = "y delete permanently · n/Esc cancel"
 	case "t":
 		before := a.value[:a.cursor]

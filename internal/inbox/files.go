@@ -13,6 +13,7 @@ import (
 )
 
 type filePrompt struct {
+	revealed      bool
 	viewer        *mediaViewer
 	search        *fileSearch
 	matches       []string
@@ -80,6 +81,23 @@ func (m *model) fileKey(key, text string) tea.Cmd {
 		m.notice = ""
 		return nil
 	}
+	if key == "ctrl+y" && len(p.message.Uploads) > 0 && spoilerFile(p.message.Uploads[p.index]) {
+		if p.viewer != nil {
+			if p.cancel != nil {
+				p.cancel()
+				p.cancel = nil
+			}
+			p.viewer = &mediaViewer{}
+		} else if p.cancel != nil {
+			return nil
+		}
+		p.revealed = !p.revealed
+		m.notice = ""
+		return nil
+	}
+	if p.hidden() && key == "enter" {
+		return nil
+	}
 	if p.viewer != nil {
 		return m.viewerKey(key)
 	}
@@ -101,6 +119,7 @@ func (m *model) fileKey(key, text string) tea.Cmd {
 				step = -1
 			}
 			p.index = (p.index + n + step) % n
+			p.revealed = false
 			p.path, p.cursor = "", 0
 		}
 	case "tab", "enter":
@@ -215,7 +234,14 @@ func (m *model) fileFooter(w int) (string, string) {
 	label, hint := "Upload › ", "Enter upload to server · Esc cancel"
 	if len(p.message.Uploads) > 0 {
 		label = "Save as › "
-		hint = fmt.Sprintf("↑↓ %d/%d · Enter save · %s", p.index+1, len(p.message.Uploads), fileLabel(p.message.Uploads[p.index]))
+		u := p.message.Uploads[p.index]
+		detail := "Enter save · " + fileLabel(u)
+		if p.hidden() {
+			detail = "[spoiler file] · Ctrl+Y reveal"
+		} else if spoilerFile(u) {
+			detail = "Ctrl+Y hide · " + detail
+		}
+		hint = fmt.Sprintf("↑↓ %d/%d · %s", p.index+1, len(p.message.Uploads), detail)
 	}
 	if len(p.matches) > 0 {
 		action := "Tab or Enter select"

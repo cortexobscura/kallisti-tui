@@ -39,6 +39,12 @@ func (m *model) key(key, text string) tea.Cmd {
 	if key == "ctrl+c" {
 		return tea.Quit
 	}
+	keepReveal := key == "pgup" || key == "pgdown" ||
+		(m.find.open && key == "ctrl+y") ||
+		(!m.find.open && m.mode == browse && (key == "v" || key == "e"))
+	if !keepReveal {
+		m.revealed = 0
+	}
 	if m.command != "" || key == "/" {
 		if handled, cmd := m.slash(key); handled {
 			return cmd
@@ -123,6 +129,9 @@ func (m *model) key(key, text string) tea.Cmd {
 		m.help = true
 	case "q":
 		return tea.Quit
+	case "v":
+		m.toggleSpoilers(r.current().ID)
+		r.offset = 0
 	case "o", "s":
 		m.startFile(false)
 		if key == "o" && m.file != nil {

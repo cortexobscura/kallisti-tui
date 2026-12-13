@@ -153,6 +153,8 @@ The view removes terminal and bidirectional controls, wraps by display width and
 
 ### Message actions and search
 
+Mask multiline spoiler spans before wrapping or truncating text. Conceal the remaining suffix of an open span in a clipped quote. Keep quotes masked even when the containing message is revealed. A live edit revokes the reveal. File selectors track disclosure separately for one attachment. Treat the server’s `SPOILER_` prefix or a spoiler flag as hidden. Hiding a preview cancels playback and replaces the viewer so late results cannot restore it.
+
 Actions capture a message ID and channel. For edit and delete, the TUI compares the verified author ID with the registered account ID from Mumble user state. Zero is a valid account ID. Only legacy messages without an author ID use verified name matching. The UI limits these actions to the user’s own human messages. The server enforces permissions. Edits use a separate text buffer and never supply an attachment removal list. A concurrent text change invalidates an open edit or deletion prompt.
 
 Reactions carry the complete list for one message. The event uses a numeric message ID where the edit event uses an object. Apply live counts to loaded messages and retain updates racing a history request. The client waits up to eight seconds for a matching broadcast and never retries a mutation automatically.

@@ -58,6 +58,7 @@ func (m *model) viewerKey(key string) tea.Cmd {
 		}
 		n := len(p.message.Uploads)
 		if n > 1 {
+			p.revealed = false
 			p.index = (p.index + n + step) % n
 			p.viewer = &mediaViewer{}
 		}
@@ -194,6 +195,9 @@ func (m *model) viewerView(w, h int) (string, []string, string, string) {
 	p := m.file
 	v := p.viewer
 	u := p.message.Uploads[p.index]
+	if p.hidden() {
+		return fmt.Sprintf("Attachment %d/%d", p.index+1, len(p.message.Uploads)), nil, "[spoiler file]", "Ctrl+Y reveal · ←/→ file · Esc back"
+	}
 	title := fmt.Sprintf("Attachment %d/%d · %s", p.index+1, len(p.message.Uploads), oneLine(u.Name))
 	hint := "Enter open · ←/→ file · s save · Esc back"
 	if mediaFormats[u.Type] != "" {
@@ -201,6 +205,9 @@ func (m *model) viewerView(w, h int) (string, []string, string, string) {
 	}
 	if p.cancel != nil {
 		hint = "Esc stop · s save"
+	}
+	if spoilerFile(u) {
+		hint = "Ctrl+Y hide · " + hint
 	}
 	if v.width != w || v.height != h {
 		v.width, v.height = w, h

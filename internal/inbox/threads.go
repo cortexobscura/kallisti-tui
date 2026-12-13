@@ -21,7 +21,7 @@ func (m *model) addThread(t session.Thread) *room {
 	if old := m.rooms[t.ID]; old != nil && (old.thread == nil || old.thread.Channel != t.Channel || old.thread.Start != t.Start) {
 		return nil
 	}
-	name := "↳ " + t.Name + " · " + parent.name
+	name := "↳ " + concealed(t.Name) + " · " + parent.name
 	if t.Archived {
 		name += " (archived)"
 	}

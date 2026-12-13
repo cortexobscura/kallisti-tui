@@ -114,6 +114,8 @@ Start with unread direct messages and mentions, followed by other unread convers
 | History | m | Mark through the selected message as read across devices |
 | History | i or r | Resume a draft or reply to the selected message |
 | Composer | Ctrl+A / Ctrl+X | Upload a file / remove the last attachment from this draft |
+| History | v | Reveal or hide spoiler text and file details in the selected message |
+| Search preview, attachment viewer or save prompt | Ctrl+Y | Reveal or hide spoilers in the selected result or file |
 | History | o / s | Browse attachments / save directly |
 | Composer | Enter / Ctrl+J | Send / insert a newline |
 | Composer | ← → or Home / End | Move within the draft |
@@ -135,6 +137,8 @@ Opening a channel or DM focuses the composer. You can type while history loads. 
 Use a terminal with bracketed paste for multiline input. The composer shows line breaks as `↵` and waits for Enter to send. The server limit is 2,000 characters. A send stays pending until acknowledged. A refused send keeps the text, attachments and reply in that room. Known restrictions explain why posting failed. If slow mode applies, wait for the countdown to disappear, then press Enter to retry. Nothing sends automatically. Other rooms and threads have independent waits. Drafts stay in memory until you exit or lose access to their conversation.
 
 The sidebar appears at 82 columns. In narrower panes use Esc for the inbox and Ctrl+K to switch. Set `NO_COLOR=1` for plain text.
+
+Spoilers marked with `||` on both sides stay hidden in history, quotes and search. Select the original message and press **v** to read it or edit your own hidden text. Moving away hides it again. For a file marked with the `SPOILER_` prefix, press **Ctrl+Y** in the viewer or save prompt to inspect its details. Only **Enter** opens, plays or saves it. Switching files hides the next spoiler.
 
 ### Files and media
 
