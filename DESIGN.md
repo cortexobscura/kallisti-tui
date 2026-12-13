@@ -58,7 +58,7 @@ The issue #2 fixture runs the real built-in server, account service, WebSocket b
 
 The server chooses channel membership before the client receives ServerSync. Self-mute and self-deafen cannot prevent membership or guarantee invisible admission. A guaranteed text-only first login needs upstream support. Treat voice-enabled roots as an explicit presence decision during onboarding. Offer disconnect to restore offline push eligibility when this is the last session.
 
-This is a bounded protocol experiment. It opens no audio devices and tests packet delivery only. It does not test a phone, a push provider, an external Murmur server or long-running operation. The keyboard inbox now sends keepalives, synchronizes read marks and signs out on quit. Recovery from a dropped connection or resync request remains follow-up work.
+This is a bounded protocol experiment. It opens no audio devices and tests packet delivery only. It does not test a phone, a push provider, an external Murmur server or long-running operation. The keyboard inbox now sends keepalives, synchronizes read marks and signs out on quit. See the interrupted session handling below for reconnect behavior.
 
 ## Standalone authentication
 
@@ -70,10 +70,22 @@ A recovery link must match the selected origin and `/recover#` followed by a 32-
 
 ## Keyboard inbox
 
+Explicitly opening a room focuses its composer. The draft accepts input while history loads, but sending needs a fresh page and a visible reply target. A pending send locks the draft until acknowledgement. Automatic recovery returns to browsing so the user can inspect history before deciding whether to retry.
+
 The `chat` command shares the login and logout lifecycle of the one-shot account check. Bubble Tea runs a single update loop with one outstanding socket read. A ten-second timer sends Mumble pings. During startup the session buffers up to 64 events while waiting for chat readiness and mute confirmation.
 
 Room state is keyed by channel ID, including DMs. The initial inbox uses server read marks, mention counts and DM peers. Live replies and mentions update badges. A DM announcement can precede every incoming message, so only a matching user-initiated request changes focus. Marking read is explicit and waits for the server echo. Partial read changes can leave the mention count approximate when older history is unloaded.
 
-History pages merge by message ID and preserve the selected message. Drafts stay attached to their room until a matching send nonce returns. The client never retries an uncertain send automatically. Session exit discards the in-memory cache, including drafts. Longer sessions need bounded history eviction and reconnection handling in #5.
+History pages merge by message ID and preserve the selected message. Drafts stay attached to their room until a matching send nonce returns. The client never retries an uncertain send automatically. Session exit discards the in-memory cache, including drafts. Loaded history is cleared on reconnect. Continuous sessions still need bounded history eviction.
 
 The view removes terminal and bidirectional controls, wraps by display width and uses grapheme boundaries for cursor movement. Bracketed paste is a single input event. The composer displays newlines inline so pasted content cannot act as navigation or send commands.
+
+## Interrupted sessions
+
+Each asynchronous read and write captures its originating socket. The update loop ignores results from replaced sockets. Network interruptions, 45 seconds without incoming frames, resync requests and permission changes invalidate the current view. The client closes the old socket, clears cached conversations and opens a new connection using the same login. The first five reconnect attempts use exponential delays capped at 16 seconds. A policy close or revoked login stops recovery.
+
+Only draft text, cursor, reply ID and pending send metadata survive the interruption. Restore them by channel ID and conversation kind, also checking peer ID for DMs. A fresh ready snapshot supplies the allowed conversations and read markers. Missing rooms lose their drafts. Fetch the active room again and load other rooms on demand. During an outstanding history request, retain intervening edits and deletion markers so an older page cannot resurrect content or quoted text.
+
+A dropped acknowledgement leaves delivery uncertain. The user reviews refreshed history before choosing retry or discard. The original nonce, target and text remain frozen until confirmation or discard. [Upstream nonce lookup](https://github.com/kallisti-chat/kallisti/blob/c52d1c80e15e38c6c28e8d96c4356aef4c663026/server/internal/store/store.go#L123-L139) only finds an existing row for the same author and channel within a day. The client allows retry for 23 hours from the first attempt to leave a margin. There is no durable exactly-once guarantee for deleted messages.
+
+The disposable fixture drops the sender before reading its acknowledgement, changes history, repeats the original nonce and checks that the reply ID and count stay unchanged. It also restricts a channel while the client is away and verifies that neither the refreshed channel list nor a direct history request exposes it.
