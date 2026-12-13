@@ -2,6 +2,18 @@
 
 Source review against [Kallisti c52d1c8](https://github.com/kallisti-chat/kallisti/tree/c52d1c80e15e38c6c28e8d96c4356aef4c663026). These are proposed client behaviors and source findings. Interoperability still needs a running server.
 
+## Product scope
+
+Terminal users should be able to sign in, catch up, reply and join voice without keeping a browser open. QR pairing is a convenient first experiment. Before calling the TUI a standalone daily client, prove a sign-in path for someone with no other active session.
+
+Target Kallisti servers. Implement the Mumble protocol features Kallisti needs. Standalone Mumble server compatibility is out of scope.
+
+## Voice milestones
+
+1. **Session compatibility.** In the first protocol experiment, connect and reconnect while another device is speaking. Verify from a second account that the speaker stays audible and in the same channel. Repeat with the terminal as the only session and record its actual channel and mute state.
+2. **Text release.** Show which device holds voice when the server exposes that information. Keep channel browsing independent of voice controls. Chat must work over SSH without local audio hardware.
+3. **Audio release.** Add explicit join and leave, speaker indicators, mute, deafen, device selection and per-user volume. Require confirmation before transferring an active voice session. Test two-way audio and ensure capture stops on disconnect or loss of voice ownership. Offer push-to-talk only where key release can be detected reliably.
+
 ## Choose the identity first
 
 The [Agent API](https://github.com/kallisti-chat/kallisti/blob/c52d1c80e15e38c6c28e8d96c4356aef4c663026/docs/agent-api.md) offers scoped tokens, paged history, replies, reactions and live SSE. It requires built-in Mumble, marks posts as Bot and has no documented DM or read-marker endpoints. The existing kallisti-go client would fit a read-only channel monitor. Starting there would leave the main human workflow untested.

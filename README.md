@@ -2,7 +2,9 @@
 
 A proposed Go terminal client for [Kallisti](https://github.com/kallisti-chat/kallisti). This repository contains the design. There is no executable yet.
 
-**Open a terminal, find who needs an answer, reply as yourself, and get back to work.** The first audience is people who already use Kallisti on another device and spend their day in a shell.
+**Open a terminal, find who needs an answer, reply as yourself, and get back to work.** The goal is for people who live in a shell to use the TUI as their primary Kallisti client for everyday text and voice conversations.
+
+Voice is a core feature. The first release focuses on text while preserving voice sessions on other devices. General-purpose Mumble client support is out of scope.
 
 ## What a session should feel like
 
