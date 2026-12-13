@@ -4,6 +4,7 @@ import "testing"
 
 func TestAccessSnapshots(t *testing.T) {
 	for _, data := range []string{
+		`{"type":"channels","channels":null,"threads":[]}`,
 		`{"type":"channels","channels":[],"threads":[]}`,
 		`{"type":"private","channels":[{"channel":1,"members":[{"id":3}]}]}`,
 		`{"type":"roles","admins":[],"moderators":[3]}`,
@@ -14,7 +15,7 @@ func TestAccessSnapshots(t *testing.T) {
 		}
 	}
 	for _, data := range []string{
-		`{"type":"channels","channels":null,"threads":[]}`,
+		`{"type":"channels","threads":[]}`,
 		`{"type":"channels","channels":[{"id":1,"name":"x"},{"id":1,"name":"y"}],"threads":[]}`,
 		`{"type":"channels","channels":[]}`,
 		`{"type":"read-only","channels":null}`,

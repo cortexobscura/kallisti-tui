@@ -65,3 +65,13 @@ func TestRevokeDuringThread(t *testing.T) {
 		t.Fatal("late results exposed revoked thread")
 	}
 }
+
+func TestEmptyChannelSnapshotKeepsSessionAndDM(t *testing.T) {
+	m := fixture(t)
+	c, dm := m.chat, m.rooms[3]
+	m.open(m.rooms[1], compose)
+	m.Update(incoming{c, session.Event{Type: "channels", Threads: []session.Thread{}}})
+	if m.chat != c || m.active != nil || m.rooms[1] != nil || m.rooms[2] != nil || m.rooms[3] != dm {
+		t.Fatal("empty snapshot should remove text rooms and preserve the session and dm")
+	}
+}
