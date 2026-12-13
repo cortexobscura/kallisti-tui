@@ -1,6 +1,6 @@
 # Design notes
 
-Source review against [Kallisti c52d1c8](https://github.com/kallisti-chat/kallisti/tree/c52d1c80e15e38c6c28e8d96c4356aef4c663026). These are proposed client behaviors and source findings. Interoperability still needs a running server.
+Source review against [Kallisti c52d1c8](https://github.com/kallisti-chat/kallisti/tree/c52d1c80e15e38c6c28e8d96c4356aef4c663026). The session experiment below exercises this revision locally. The remaining UI and audio features are proposals.
 
 ## Product scope
 
@@ -43,3 +43,19 @@ Use the same session path as the app. Start with the built-in server. An externa
 Use a disposable server, two test accounts and a web client. Pair the terminal, load a private channel, receive a mention, reply once under the correct human identity and verify the read position in the browser. Repeat with the browser already in voice. Check presence from the second account. Stop if the TUI steals voice or appears as a bot.
 
 Then disconnect mid-send, edit and delete messages from the browser, reconnect and verify one copy and correct history. Revoke channel access during a disconnect and ensure cached text disappears. Replay sanitized fixtures through Go tests, including malformed frames, escape sequences, wide characters and narrow screens. Run lint, vet and race tests before live acceptance.
+
+## Session experiment results
+
+The issue #2 fixture runs the real built-in server, account service, WebSocket bridge and chat hub on loopback. Alice and Bob have independent account certificates. Alice signs in twice to simulate a voice client and a terminal on the same account.
+
+| Check | Observed behavior |
+| --- | --- |
+| Human identity | Alice reads Bob’s message from history and replies. Bob sees the correct reply target, verified author and no bot flag. |
+| Simultaneous voice | The second session has no voice channel. Bob receives synthetic Opus packets with the original sender and sequence before, during and after the terminal session, including after reconnect. |
+| Reconnect and logout | Reopening the socket with the same login returns both messages in history. Revoking the terminal login closes its socket with code 1008. The separate voice login continues working. |
+| Last channel | After Alice leaves General, the default lobby admits her next sole session to root. A voice-enabled root restores General. Both configurations acknowledge self-mute and self-deafen. |
+| Push | A mention produces no push while the terminal alone is connected. A later mention reaches the test callback once after logout. |
+
+The server chooses channel membership before the client receives ServerSync. Self-mute and self-deafen cannot prevent membership or guarantee invisible admission. A guaranteed text-only first login needs upstream support. Treat voice-enabled roots as an explicit presence decision during onboarding. Offer disconnect to restore offline push eligibility when this is the last session.
+
+This is a bounded protocol experiment. It opens no audio devices and tests packet delivery only. It does not test a phone, a push provider, an external Murmur server or long-running operation. The client still needs keepalives, recovery from resync, durable read tracking and a user-facing disconnect control. Reload history after startup because messages can arrive while waiting for mute confirmation.

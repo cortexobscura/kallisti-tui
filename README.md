@@ -1,6 +1,6 @@
 # kallisti-tui
 
-A Go terminal client in early development for [Kallisti](https://github.com/kallisti-chat/kallisti). The first Go package handles password login. There is no interactive executable yet.
+A Go terminal client in early development for [Kallisti](https://github.com/kallisti-chat/kallisti). The Go session package supports password login, a short-lived chat connection, channel history, replies and logout. There is no interactive executable yet.
 
 **Open a terminal, find who needs an answer, reply as yourself, and get back to work.** The goal is for people who live in a shell to use the TUI as their primary Kallisti client for everyday text and voice conversations.
 
@@ -45,4 +45,16 @@ go install github.com/securego/gosec/v2/cmd/gosec@v2.30.0
 make check
 ```
 
-GitHub Actions runs four independent jobs on pushes and pull requests. Run them locally with `make build`, `make test` (race detector), `make lint` (formatting, vet and golangci-lint) and `make gosec`. Race tests require a supported platform and a C compiler. Tests use disposable local TLS servers and need no Kallisti credentials.
+GitHub Actions runs five independent jobs on pushes and pull requests. The four local checks are `make build`, `make test` (race detector), `make lint` (formatting, vet and golangci-lint) and `make gosec`. Race tests require a supported platform and a C compiler. Tests use disposable local TLS servers and need no Kallisti credentials.
+
+### Built-in server integration
+
+The fifth job runs the session experiment against [Kallisti c52d1c8](https://github.com/kallisti-chat/kallisti/commit/c52d1c80e15e38c6c28e8d96c4356aef4c663026). To repeat it locally, use a clone containing that commit.
+
+```sh
+KALLISTI_SRC=/path/to/kallisti make integration
+```
+
+The script extracts the pinned server tree into a temporary directory, copies the client package and test helpers into the server module, and runs the tests with the race detector. This lets the fixture use upstream internal packages. The server module requires Go 1.27.5 and may download its toolchain and dependencies. Both checkouts stay untouched. The fixture uses loopback TLS, an in-memory database, synthetic voice packets and a local push callback.
+
+**Presence matters.** A terminal session can suppress push on other devices. On a server where the root channel permits voice, a sole login can also restore the last voice channel before mute and deafen take effect. See the [session findings](DESIGN.md#session-experiment-results) before using the protocol outside the fixture.

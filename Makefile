@@ -21,3 +21,7 @@ lint:
 
 gosec:
 	gosec ./...
+
+.PHONY: integration
+integration:
+	sh testdata/builtin/run.sh
