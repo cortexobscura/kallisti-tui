@@ -85,7 +85,7 @@ func TestChatStartup(t *testing.T) {
 				if !first {
 					ready()
 				}
-				write(websocket.MessageText, []byte(`{"type":"reactions","message":42}`))
+				write(websocket.MessageText, []byte(`{"type":"reactions","channel":1,"message":42,"reactions":[{"emoji":"👍","users":["alice"],"ids":[0]}]}`))
 				write(websocket.MessageText, []byte(`{"type":"history","channel":1,"messages":[{"id":42}]}`))
 			}))
 			defer srv.Close()
@@ -105,6 +105,10 @@ func TestChatStartup(t *testing.T) {
 				}
 			}
 			e, err := c.Next(ctx)
+			if err != nil || e.Type != "reactions" || e.Channel != 1 || e.ID != 42 || len(e.Reactions) != 1 || e.Reactions[0].Emoji != "👍" || !slices.Equal(e.Reactions[0].Users, []string{"alice"}) || !slices.Equal(e.Reactions[0].IDs, []uint32{0}) {
+				t.Fatal("missing reaction update")
+			}
+			e, err = c.Next(ctx)
 			if err != nil || e.Type != "history" || len(e.Messages) != 1 || e.Messages[0].ID != 42 {
 				t.Fatal("missing history")
 			}
@@ -134,5 +138,37 @@ func TestInboxEvents(t *testing.T) {
 	e, err = decodeEvent([]byte(`{"type":"message-edited","message":{"channel":7,"at":123,"reply":{"id":9,"author":"alice","text":"hello"}}}`))
 	if err != nil || e.Message.At != 123 || e.Message.Reply == nil || e.Message.Reply.Text != "hello" {
 		t.Fatal("missing quote")
+	}
+}
+
+func TestMessageSearchResults(t *testing.T) {
+	e, err := decodeEvent([]byte(`{"type":"search-results","text":"word","messages":[{"id":42,"channel":-3,"authorId":0,"text":"word","edited":1234,"reactions":[{"emoji":"👍","users":["alice"],"ids":[0]}],"uploads":[{"name":"file"}],"poll":{}}]}`))
+	if err != nil || e.Type != "search-results" || e.Text != "word" || len(e.Messages) != 1 {
+		t.Fatal("missing search results")
+	}
+	m := e.Messages[0]
+	if m.ID != 42 || m.Channel != -3 || m.Edited != 1234 || m.AuthorID == nil || *m.AuthorID != 0 || m.Poll == nil || m.Sticker != nil || len(m.Uploads) != 1 || len(m.Reactions) != 1 {
+		t.Fatal("missing message metadata")
+	}
+	for _, wire := range []string{`{"type":"reactions","channel":1,"message":{}}`, `{"type":"reactions","channel":1}`, `{"type":"search-results","messages":1}`} {
+		if _, err := decodeEvent([]byte(wire)); err == nil {
+			t.Error("accepted malformed update")
+		}
+	}
+}
+
+func TestAccountID(t *testing.T) {
+	c := &Chat{id: 7}
+	if c.AccountID() != nil {
+		t.Fatal("invented user id")
+	}
+	if err := c.updateVoice(userState, number(number(nil, 1, 7), 4, 0)); err != nil {
+		t.Fatal(err)
+	}
+	if id := c.AccountID(); id == nil || *id != 0 {
+		t.Fatal("lost zero account id")
+	}
+	if err := c.updateVoice(userState, number(number(nil, 1, 7), 4, 1<<32)); err == nil {
+		t.Fatal("accepted invalid account id")
 	}
 }

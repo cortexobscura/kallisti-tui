@@ -43,7 +43,17 @@ type Quote struct {
 	Author, Text string
 }
 
+type Reaction struct {
+	Emoji string
+	Users []string
+	IDs   []uint32
+}
+
 type Message struct {
+	Edited                   int64
+	Reactions                []Reaction
+	Poll, Sticker            *struct{}
+	Uploads                  []struct{}
 	ID, Channel, At          int64
 	Author, Text, MentionAll string
 	AuthorID                 *uint32
@@ -52,6 +62,8 @@ type Message struct {
 }
 
 type Event struct {
+	Text                      string
+	Reactions                 []Reaction
 	VoiceChanged, VoiceDenied bool         `json:"-"`
 	Audio                     *AudioPacket `json:"-"`
 	Type, Nonce               string
@@ -230,7 +242,17 @@ func decodeEvent(data []byte) (Event, error) {
 			return Event{}, errors.New("invalid read event")
 		}
 		return Event{Type: "read", Channel: mark.Channel, ReadID: mark.Message, Back: mark.Back}, nil
-	case "ready", "message", "history", "dm", "message-edited", "message-deleted", "messages-deleted":
+	case "reactions":
+		// the reactions event uses a numeric message id where edits use an object.
+		var update struct {
+			Channel, Message int64
+			Reactions        []Reaction
+		}
+		if json.Unmarshal(data, &update) != nil || update.Message <= 0 || update.Channel == 0 {
+			return Event{}, errors.New("invalid reaction update")
+		}
+		return Event{Type: header.Type, Channel: update.Channel, ID: update.Message, Reactions: update.Reactions}, nil
+	case "search-results", "ready", "message", "history", "dm", "message-edited", "message-deleted", "messages-deleted":
 		var ev Event
 		if json.Unmarshal(data, &ev) != nil {
 			return Event{}, errors.New("invalid chat payload")
@@ -302,4 +324,20 @@ func (c *Chat) Ping(ctx context.Context) error {
 		return ErrDisconnected
 	}
 	return nil
+}
+
+func (c *Chat) React(ctx context.Context, id int64, emoji string, on bool) error {
+	return c.write(ctx, map[string]any{"type": "react", "message": id, "emoji": emoji, "on": on})
+}
+
+func (c *Chat) Edit(ctx context.Context, id int64, text string) error {
+	return c.write(ctx, map[string]any{"type": "edit-message", "message": id, "text": text})
+}
+
+func (c *Chat) Delete(ctx context.Context, id int64) error {
+	return c.write(ctx, map[string]any{"type": "delete-message", "message": id})
+}
+
+func (c *Chat) Search(ctx context.Context, text string) error {
+	return c.write(ctx, map[string]any{"type": "search", "text": text})
 }
