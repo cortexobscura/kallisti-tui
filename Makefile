@@ -9,7 +9,7 @@ docs:
 	grep -Fq '](DESIGN.md)' README.md
 
 build:
-	go build ./...
+	go build -o bin/kallisti-tui ./cmd/kallisti-tui
 
 test:
 	go test -race ./...

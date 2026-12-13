@@ -58,7 +58,7 @@ func runSession(t *testing.T, lobby bool) {
 	b, err := startBuiltin(&config.Builtin{Listen: "127.0.0.1:0", ServerName: "Test", MaxUsers: 10, CertDir: t.TempDir()}, db, hub, "", nil)
 	check(err)
 	defer b.close()
-	accounts := &auth.Service{Store: db, Now: time.Now}
+	accounts := &auth.Service{Store: db, Now: time.Now, Captcha: func() string { return "hard" }}
 	bridgeServer := bridge.New(bridge.Options{Sidecar: hub, MaxConnections: 10, MaxPerIP: 10, Dial: b.dial,
 		IsAccountName: accountExists(db), TokenEnded: accounts.TokenEnded,
 		Account: func(r *http.Request) (bridge.Account, bool) {
@@ -240,4 +240,32 @@ func runSession(t *testing.T, lobby bool) {
 	if len(notes) != 1 || <-notes != "alice" {
 		t.Fatal("unexpected push count")
 	}
+
+	// existing accounts can authenticate even with signup challenges enabled.
+	old := open(login("alice"))
+	defer old.Close()
+	alice, err := db.AccountByName("alice")
+	check(err)
+	const token = "0123456789abcdef0123456789abcdef"
+	const fresh = "new disposable password"
+	check(db.SetRecoveryLink(alice.ID, token, time.Now().Add(time.Hour)))
+	reset := func() (*session.Session, error) {
+		return session.RecoverTLS(ctx, srv.Client().Transport, srv.URL, srv.URL+"/recover#"+token, fresh)
+	}
+	replacement, err := reset()
+	check(err)
+	revoked(old)
+	check(replacement.Logout(ctx))
+	if _, err := reset(); err == nil {
+		t.Fatal("reused recovery link accepted")
+	}
+	if _, err := session.LoginTLS(ctx, srv.Client().Transport, srv.URL, "alice", pw); err == nil {
+		t.Fatal("old password accepted")
+	}
+	current, err := session.LoginTLS(ctx, srv.Client().Transport, srv.URL, "alice", fresh)
+	check(err)
+	recovered := open(current)
+	defer recovered.Close()
+	check(current.Logout(ctx))
+	revoked(recovered)
 }

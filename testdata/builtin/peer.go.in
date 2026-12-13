@@ -67,3 +67,7 @@ func (c *Chat) waitFrame(ctx context.Context, t *testing.T, match func(uint16, [
 		}
 	}
 }
+
+func RecoverTLS(ctx context.Context, tr http.RoundTripper, origin, link, password string) (*Session, error) {
+	return recoverAccount(ctx, tr, origin, link, password)
+}

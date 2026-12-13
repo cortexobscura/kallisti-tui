@@ -9,7 +9,10 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
+	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 type Session struct {
@@ -28,16 +31,49 @@ func Login(ctx context.Context, origin, name, password string) (*Session, error)
 }
 
 func login(ctx context.Context, transport http.RoundTripper, origin, name, password string) (*Session, error) {
-	u, err := url.Parse(origin)
-	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
-		return nil, errors.New("expected an HTTPS server origin")
+	return requestSession(ctx, transport, origin, "/api/login", map[string]string{"name": name, "password": password})
+}
+
+var recoveryToken = regexp.MustCompile(`^[A-Za-z0-9_-]{32}$`)
+
+func Origin(raw string) (string, error) {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.ForceQuery || strings.Contains(raw, "#") {
+		return "", errors.New("expected an HTTPS server origin")
 	}
-	base := "https://" + u.Host
-	body, err := json.Marshal(map[string]string{"name": name, "password": password})
+	return "https://" + u.Host, nil
+}
+
+// recover consumes an admin link and replaces all prior logins.
+func Recover(ctx context.Context, origin, link, password string) (*Session, error) {
+	return recoverAccount(ctx, nil, origin, link, password)
+}
+
+func recoverAccount(ctx context.Context, tr http.RoundTripper, origin, link, password string) (*Session, error) {
+	base, err := Origin(origin)
 	if err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/api/login", bytes.NewReader(body))
+	token, ok := strings.CutPrefix(link, base+"/recover#")
+	if !ok || !recoveryToken.MatchString(token) {
+		return nil, errors.New("expected a recovery link for this server")
+	}
+	if n := utf8.RuneCountInString(password); !utf8.ValidString(password) || n < 8 || n > 256 {
+		return nil, errors.New("new password must contain 8 to 256 characters")
+	}
+	return requestSession(ctx, tr, base, "/api/recover", map[string]string{"token": token, "new": password})
+}
+
+func requestSession(ctx context.Context, transport http.RoundTripper, origin, path string, fields map[string]string) (*Session, error) {
+	base, err := Origin(origin)
+	if err != nil {
+		return nil, err
+	}
+	body, err := json.Marshal(fields)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+path, bytes.NewReader(body))
 	if err != nil {
 		return nil, errors.New("invalid login request")
 	}
@@ -46,11 +82,22 @@ func login(ctx context.Context, transport http.RoundTripper, origin, name, passw
 	client := http.Client{Transport: transport, Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, errors.New("login transport failed")
+		return nil, errors.New("authentication request failed, outcome unknown")
 	}
 	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("login failed (HTTP %d)", resp.StatusCode)
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusUnauthorized:
+		return nil, errors.New("sign-in refused, check your account and password")
+	case http.StatusTooManyRequests:
+		return nil, errors.New("too many attempts, try again later")
+	case http.StatusNotFound:
+		if path == "/api/recover" {
+			return nil, errors.New("recovery link unavailable, request a fresh link from an admin")
+		}
+		return nil, errors.New("login endpoint unavailable")
+	default:
+		return nil, fmt.Errorf("authentication failed (HTTP %d)", resp.StatusCode)
 	}
 	var result struct{ Name, Token string }
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 65537))

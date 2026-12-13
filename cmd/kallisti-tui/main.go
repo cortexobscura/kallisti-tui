@@ -1,0 +1,130 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"strconv"
+	"time"
+
+	"github.com/cortexobscura/kallisti-tui/internal/session"
+	"golang.org/x/term"
+)
+
+const usage = "usage: kallisti-tui login|recover https://chat.example.org"
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	err := run(ctx, os.Args[1:], os.Stdout, prompt)
+	stop()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+// restore normal terminal processing before any network operation.
+func prompt(label string, hidden bool) (string, error) {
+	fd := int(os.Stdin.Fd())
+	if !term.IsTerminal(fd) || !term.IsTerminal(int(os.Stderr.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
+		return "", errors.New("interactive terminal required")
+	}
+	state, err := term.MakeRaw(fd)
+	if err != nil {
+		return "", err
+	}
+	tty := term.NewTerminal(struct {
+		io.Reader
+		io.Writer
+	}{os.Stdin, os.Stderr}, label)
+	var value string
+	if hidden {
+		value, err = tty.ReadPassword(label)
+	} else {
+		value, err = tty.ReadLine()
+	}
+	if restore := term.Restore(fd, state); restore != nil {
+		return "", restore
+	}
+	if err != nil || value == "" {
+		return "", errors.New("input canceled")
+	}
+	return value, nil
+}
+
+type ask func(string, bool) (string, error)
+
+func run(ctx context.Context, args []string, out io.Writer, input ask) (err error) {
+	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
+		_, err = fmt.Fprintln(out, usage)
+		return err
+	}
+	if len(args) != 2 || (args[0] != "login" && args[0] != "recover") {
+		return errors.New(usage)
+	}
+	origin, err := session.Origin(args[1])
+	if err != nil {
+		return err
+	}
+	_, _ = fmt.Fprintln(out, "Server", strconv.QuoteToASCII(origin))
+	var s *session.Session
+	if args[0] == "recover" {
+		_, _ = fmt.Fprintln(out, "Recovery replaces your password and signs out all devices.")
+		link, e := input("Recovery link (hidden): ", true)
+		if e != nil {
+			return e
+		}
+		pw, e := input("New password: ", true)
+		if e != nil {
+			return e
+		}
+		again, e := input("Confirm new password: ", true)
+		if e != nil {
+			return e
+		}
+		if pw != again {
+			return errors.New("passwords do not match")
+		}
+		s, err = session.Recover(ctx, origin, link, pw)
+	} else {
+		_, _ = fmt.Fprintln(out, "Connecting can restore a voice channel and pause push notifications.")
+		name, e := input("Account: ", false)
+		if e != nil {
+			return e
+		}
+		pw, e := input("Password: ", true)
+		if e != nil {
+			return e
+		}
+		s, err = session.Login(ctx, origin, name, pw)
+	}
+	if err != nil {
+		return err
+	}
+	defer func() {
+		cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if e := s.Logout(cleanup); e != nil {
+			err = errors.Join(err, errors.New("logout unconfirmed, review active sessions on the server"))
+			return
+		}
+		_, _ = fmt.Fprintln(out, "Signed out.")
+	}()
+	if args[0] == "recover" {
+		_, _ = fmt.Fprintln(out, "Password reset. Sign in with the new password.")
+		return nil
+	}
+	chat, err := s.Open(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = chat.Close() }()
+	_, _ = fmt.Fprintf(out, "Signed in as %s. Available channels: %d\n", strconv.QuoteToASCII(s.Name), len(chat.Channels))
+	for _, ch := range chat.Channels {
+		_, _ = fmt.Fprintln(out, strconv.QuoteToASCII(ch.Name))
+	}
+	return nil
+}
