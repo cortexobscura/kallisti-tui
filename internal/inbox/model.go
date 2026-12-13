@@ -14,6 +14,7 @@ import (
 )
 
 type room struct {
+	files                 []session.Upload
 	thread                *session.Thread
 	reactionChanges       map[int64][]session.Reaction
 	id                    int64
@@ -56,6 +57,7 @@ const (
 )
 
 type model struct {
+	file                 *filePrompt
 	starts               map[int64]*room
 	follows              map[int64]bool
 	find                 messageFinder
@@ -141,7 +143,7 @@ func (m *model) entries() []entry {
 	known := map[string]bool{}
 	match := func(name string) bool { return strings.Contains(strings.ToLower(name), strings.ToLower(m.query)) }
 	for _, r := range m.rooms {
-		if r.thread != nil && m.mode != search && !m.follows[r.id] && r.draft == "" && r.reply == 0 {
+		if r.thread != nil && m.mode != search && !m.follows[r.id] && !r.hasDraft() && r.reply == 0 {
 			continue
 		}
 		known[r.name] = true
@@ -226,6 +228,9 @@ func (m *model) recount(r *room) {
 
 func (m *model) receive(e session.Event) tea.Cmd {
 	m.actionEvent(e)
+	if cmd := m.fileEvent(e); cmd != nil {
+		return cmd
+	}
 	r := m.rooms[e.Channel]
 	switch e.Type {
 	case "follows":
@@ -316,6 +321,7 @@ func (m *model) receive(e session.Event) tea.Cmd {
 		if e.Nonce != "" && e.Nonce == r.pending {
 			r.uncertain = false
 			r.pending = ""
+			r.files = nil
 			r.draft = ""
 			r.cursor = 0
 			r.reply = 0
@@ -406,6 +412,13 @@ func timer() tea.Cmd           { return tea.Tick(10*time.Second, func(time.Time)
 func (m *model) Init() tea.Cmd { return tea.Batch(m.read(), timer()) }
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch v := msg.(type) {
+	case fileResult:
+		m.finishFile(v)
+	case tokenTimeout:
+		if m.file == v.prompt && v.prompt.waiting {
+			m.closeFile()
+			m.notice = "Upload token timed out · try again"
+		}
 	case actionTimeout:
 		if m.action == v.action && v.action.pending {
 			m.action = nil
@@ -480,6 +493,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *model) open(r *room, focus mode) tea.Cmd {
+	m.closeFile()
 	m.command = ""
 	m.active = r
 	m.mode = focus
@@ -505,7 +519,7 @@ func (m *model) send(r *room) tea.Cmd {
 		m.notice = "Load the reply target or Ctrl+R to detach"
 		return nil
 	}
-	if strings.TrimSpace(r.draft) == "" || r.pending != "" {
+	if (strings.TrimSpace(r.draft) == "" && len(r.files) == 0) || r.pending != "" {
 		return nil
 	}
 	r.pending = rand.Text()
@@ -514,8 +528,10 @@ func (m *model) send(r *room) tea.Cmd {
 }
 
 func (m *model) transmit(r *room) tea.Cmd {
-	nonce, text, reply := r.pending, r.draft, r.reply
+	nonce, text, reply, files := r.pending, r.draft, r.reply, slices.Clone(r.files)
 	r.uncertain = false
 	m.notice = "Sending…"
-	return m.write(func(c *session.Chat, ctx context.Context) error { return c.Send(ctx, r.id, reply, text, nonce) })
+	return m.write(func(c *session.Chat, ctx context.Context) error {
+		return c.SendFiles(ctx, r.id, reply, text, nonce, files)
+	})
 }

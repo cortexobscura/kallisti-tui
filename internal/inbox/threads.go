@@ -45,6 +45,7 @@ func (m *model) removeThread(parent, id int64) tea.Cmd {
 	if m.active != r {
 		return nil
 	}
+	m.closeFile()
 	m.action = nil
 	m.active = m.rooms[parent]
 	if m.mode == list || m.mode == search {
