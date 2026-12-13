@@ -240,6 +240,9 @@ func (v *voice) status() string {
 }
 
 func (v *voice) micStatus() string {
+	if v.deviceLoss != "" {
+		return v.deviceLoss + " · audio off · Ctrl+V to rejoin"
+	}
 	self := v.self()
 	if v.mic != nil {
 		state := "listening"

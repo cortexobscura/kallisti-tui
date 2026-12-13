@@ -43,6 +43,7 @@ func NewDemo() *Demo {
 		{Channel: 3, ID: 7, Author: "kai", Text: "The moon sets early. Perfect for long exposures."},
 		{Channel: 4, ID: 8, Author: "mina", Text: "Stick to the blue markers after the bridge."},
 	} {
+		msg.Verified = true
 		msg.At = now - (9-msg.ID)*60000
 		m.receive(session.Event{Type: "history", Channel: msg.Channel, Messages: []session.Message{msg}})
 	}
@@ -130,7 +131,7 @@ func (d *Demo) input(data string) {
 
 func (d *Demo) send(r *room) {
 	d.id++
-	msg := session.Message{Channel: r.id, ID: d.id, Author: "you", Text: r.draft, At: time.Now().UnixMilli()}
+	msg := session.Message{Channel: r.id, ID: d.id, Verified: true, Author: "you", Text: r.draft, At: time.Now().UnixMilli()}
 	for _, q := range r.messages {
 		if q.ID == r.reply {
 			msg.Reply = &session.Quote{ID: q.ID, Author: q.Author, Text: q.Text}
@@ -139,7 +140,7 @@ func (d *Demo) send(r *room) {
 	}
 	d.m.receive(session.Event{Type: "message", Nonce: r.pending, Message: msg})
 	d.id++
-	d.m.receive(session.Event{Type: "message", Message: session.Message{Channel: r.id, ID: d.id, Author: "mina", Text: "Got it! See you under the stars.", At: msg.At}})
+	d.m.receive(session.Event{Type: "message", Message: session.Message{Channel: r.id, ID: d.id, Verified: true, Author: "mina", Text: "Got it! See you under the stars.", At: msg.At}})
 	r.selected = len(r.messages) - 1
 }
 

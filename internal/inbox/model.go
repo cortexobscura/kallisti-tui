@@ -216,7 +216,7 @@ func (r *room) merge(batch []session.Message) {
 }
 
 func (m *model) pinged(r *room, msg session.Message) bool {
-	return !strings.EqualFold(msg.Author, m.me) && (r.direct || msg.MentionAll == "everyone" || msg.MentionAll == "here" || m.mention.MatchString(msg.Text) || (!msg.NoPing && msg.Reply != nil && strings.EqualFold(msg.Reply.Author, m.me)))
+	return !m.owns(msg) && (r.direct || msg.MentionAll == "everyone" || msg.MentionAll == "here" || m.mention.MatchString(msg.Text) || m.answersMe(r, msg))
 }
 
 func (m *model) recount(r *room) {
@@ -321,7 +321,7 @@ func (m *model) receive(e session.Event) tea.Cmd {
 			if m.pinged(r, msg) && msg.ID > r.read {
 				r.mentions++
 			}
-			if strings.EqualFold(msg.Author, m.me) && !msg.Bot && r.latest <= r.read {
+			if m.owns(msg) && r.latest <= r.read {
 				r.read = msg.ID
 			}
 			r.latest = msg.ID
@@ -460,6 +460,12 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case speakerTick:
 		if v.engine != nil && v.engine == m.voice.engine {
+			if reason := v.engine.DeviceLoss(); reason != "" {
+				m.voice.close()
+				m.voice.deviceLoss = reason
+				m.voice.message = "Check devices · Enter to rejoin muted"
+				return m, m.write(func(c *session.Chat, ctx context.Context) error { return c.SetVoice(ctx, true, true) })
+			}
 			return m, speakerTimer(v.engine)
 		}
 	case voiceTimeout:

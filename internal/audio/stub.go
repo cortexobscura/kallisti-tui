@@ -20,3 +20,4 @@ func (*Engine) End(uint32)                                   {}
 
 func (*Engine) Transmitting() bool { return false }
 func NoiseAvailable() bool         { return false }
+func (*Engine) DeviceLoss() string { return "" }

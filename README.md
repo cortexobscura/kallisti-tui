@@ -126,6 +126,8 @@ Start with unread direct messages and mentions, followed by other unread convers
 
 Type **`/quit`** and press **Enter** to exit from the inbox, history, composer, search, help, voice panel or reconnect screen. Start at an empty prompt. If you already have a draft, use **Ctrl+K** first to avoid appending to it. Quitting discards in-memory drafts and stops audio. Saved logins remain active. Ordinary `/` searches still work. Type `//quit` in an empty composer to write the literal message `/quit`. Bracketed paste never runs a command.
 
+**Author labels.** Look for `[webhook]`, `[bot]` and `[unverified]` before the name. A webhook can use the same display name as a person. A quote marked `[unknown]` lacks enough information to identify the original author. Open the original message to check it.
+
 Opening a channel or DM focuses the composer. You can type while history loads. If history is still loading, press Enter again once it arrives to send. After sending, wait for confirmation before typing the next message. Esc switches to history and a second Esc returns to the inbox. Reconnected conversations open in history mode for review.
 
 Use a terminal with bracketed paste for multiline input. The composer shows line breaks as `↵` and waits for Enter to send. The server limit is 2,000 characters. A send stays pending until acknowledged. A refused send keeps its draft. Drafts stay in memory until you exit or lose access to their conversation.
@@ -202,6 +204,8 @@ Audio runs on the machine running the TUI. **Over SSH, the input and output belo
 3. Press **m** to unmute. **MIC LIVE** means the microphone is capturing, even with the panel closed. **listening** means voice detection is waiting and **sending** means the microphone is producing outgoing audio. Press **Ctrl+G** to mute immediately. **d** deafens and mutes. Press **d** again to listen with the mic still muted.
 4. A dot marks incoming audio. Select a person and use **+** or **-** to adjust local volume from 0 to 200%. **Esc** returns to chat while voice continues.
 5. Press **l** in the panel to stop audio. Leave before switching rooms or devices. On servers with a lobby, leaving moves you there. When root permits voice, you remain visible in the room with mute and deafen requested. Quit to disconnect.
+
+**If a device stops working**, check the voice bar for **Input lost** or **Output lost**. The client stops local audio and requests mute and deafen when the backend reports a stop or callbacks stall for two seconds. Reconnecting a headset does not resume capture. Press **Ctrl+V**, check **i** and **o**, then rejoin muted and press **m** when ready. If the system default is unavailable or ambiguous, select the device explicitly. Use **Ctrl+G** before unplugging a headset. An OS audio route change that keeps callbacks flowing may be invisible to the client.
 
 If playback cannot open, the client stays in text chat without requesting a transfer. If the microphone fails to open, you can keep listening. Rapid control changes can hit the server’s rate limit. After a five-second confirmation timeout, local audio shuts down. Open the panel to join again. Reconnecting never restarts audio.
 

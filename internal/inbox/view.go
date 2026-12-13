@@ -103,20 +103,18 @@ func (m *model) sidebar(w, h int) []string {
 	return lines
 }
 
-func messageLines(msg session.Message, w int) []string {
-	label := time.UnixMilli(msg.At).Local().Format("15:04") + "  " + oneLine(msg.Author)
+func (m *model) messageLines(msg session.Message, w int) []string {
+	label := authorTag(msg) + time.UnixMilli(msg.At).Local().Format("15:04") + "  " + oneLine(msg.Author)
 	if msg.Edited != 0 {
 		label += " (edited)"
 	}
-	if msg.Bot {
-		label += " [bot]"
-	}
+
 	lines := []string{fit(label, w)}
 	if q := msg.Reply; q != nil {
 		if q.Author == "" {
 			lines = append(lines, fit("↳ Deleted message", w))
 		} else {
-			lines = append(lines, fit("↳ "+oneLine(q.Author)+"  "+oneLine(q.Text), w))
+			lines = append(lines, fit("↳ "+m.rooms[msg.Channel].quoteLabel(q)+"  "+oneLine(q.Text), w))
 		}
 	}
 	text := clean(msg.Text)
@@ -169,7 +167,7 @@ func (m *model) timeline(w, h int) []string {
 		if i == r.selected {
 			start = len(lines)
 		}
-		for j, s := range messageLines(msg, w-3) {
+		for j, s := range m.messageLines(msg, w-3) {
 			prefix := "   "
 			if i == r.selected {
 				prefix = " │ "
@@ -304,7 +302,7 @@ func (m *model) screen() string {
 			if r.reply != 0 {
 				for _, msg := range r.messages {
 					if msg.ID == r.reply {
-						title += "  ↳ " + oneLine(msg.Author) + ": " + oneLine(msg.Text)
+						title = authorTag(msg) + title + "  ↳ " + oneLine(msg.Author) + ": " + oneLine(msg.Text)
 						break
 					}
 				}
@@ -335,7 +333,7 @@ func (m *model) screen() string {
 		if r.thread != nil && timelineHeight > 1 {
 			context := "Original message deleted"
 			if q := r.thread.Quote; q != nil && q.Author != "" {
-				context = oneLine(q.Author) + " · " + oneLine(q.Text)
+				context = m.rooms[r.thread.Channel].quoteLabel(q) + " · " + oneLine(q.Text)
 			}
 			rows = append([]string{m.paint(fit(" ↳ "+context, w-side), accent)}, m.timeline(w-side, timelineHeight-1)...)
 			if m.mode == browse && m.action == nil {

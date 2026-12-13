@@ -39,6 +39,7 @@ type Summary struct {
 }
 
 type Quote struct {
+	Webhook      bool
 	ID           int64
 	Author, Text string
 }
@@ -58,6 +59,7 @@ type Thread struct {
 }
 
 type Message struct {
+	Webhook                  int64
 	Thread                   *Thread
 	Edited                   int64
 	Reactions                []Reaction
