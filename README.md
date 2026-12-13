@@ -1,23 +1,49 @@
 # kallisti-tui
 
-A Go terminal client in early development for [Kallisti](https://github.com/kallisti-chat/kallisti). Use the keyboard to catch up on mentions, browse text channels and direct messages, and reply as yourself. The client also supports standalone password recovery.
+**Text and voice chat for [Kallisti](https://kallisti.chat/), right in your terminal.** Sign in with your own account, catch up on mentions, reply in a thread and keep typing while you listen to a voice room.
 
-**Open a terminal, find who needs an answer, reply as yourself, and get back to work.** The goal is for people who live in a shell to use the TUI as their primary Kallisti client for everyday text and voice conversations.
+[Quick start](#quick-start) · [Profiles](#server-profiles-and-persistent-login) · [Keys](#keyboard-inbox) · [Media](#files-and-media) · [Voice](#voice) · [Reconnect](#interrupted-chats) · [Development](#development)
 
-Press **Ctrl+V** to join voice. You start muted and can keep typing while you listen. Opening text conversations leaves voice on your other device. General-purpose Mumble client support is out of scope.
+## What works today
 
-The client uses Kallisti’s web protocol. HTTPS handles accounts. The authenticated `/ws` connection carries JSON chat events and binary Mumble frames. User messages appear under your own account. Pull requests test a pinned server revision. A [nightly compatibility run](https://github.com/cortexobscura/kallisti-tui/actions/workflows/upstream.yml) checks the same fixture against Kallisti’s latest `main`.
+- **Catch up.** Jump between channels, DMs and followed threads. [Search messages](#message-search) across conversations and open a result without marking it read.
+- **Respond.** [Quote a message or start a thread](#replies-and-threads), [react, edit or delete](#message-actions), and keep a separate draft in each conversation while the client is running.
+- **Share files.** Find local files by typing part of a name. Preview text and pictures in the terminal, play audio and video with mpv, or save the original.
+- **Talk and listen.** Join muted, choose audio devices, adjust individual speaker volume and optionally filter microphone noise. Voice starts only after you confirm a join.
+- **Return to a conversation.** Save a login in the OS keyring or use a one-shot session. After a disconnect, review unconfirmed messages before retrying.
 
-## Try the terminal client
+The client is in active development for [Kallisti servers](https://github.com/kallisti-chat/kallisti). It uses Kallisti’s web protocol for chat and voice and cannot connect directly to a standalone Mumble server.
 
-Use a trusted interactive terminal, Go 1.27.4 or newer and an existing password account on a built-in Kallisti server. Replace the example origin with your server. Over SSH, allocate a terminal with `ssh -t`.
+## Quick start
+
+You need Git, Make, Go 1.27.4 or newer, a trusted interactive terminal and an existing password account on a Kallisti server with built-in authentication. Use your server’s HTTPS origin in place of `https://chat.example.org`.
 
 ```sh
+git clone https://github.com/cortexobscura/kallisti-tui.git
+cd kallisti-tui
 make build
 ./bin/kallisti-tui chat https://chat.example.org
 ```
 
-Check the displayed server before entering your account name and hidden password. Use `chat` for the interactive inbox. For a quick connection check, `./bin/kallisti-tui login https://chat.example.org` lists channels and signs out. Both commands request mute and deafen and attempt to revoke their login on exit. Server policy can restore an old voice channel before mute takes effect. While connected, this session may pause mobile push. Account and channel names can remain in terminal scrollback.
+Check the displayed server before entering your account name and password. The password prompt hides your input. This command opens the inbox for one session and attempts to sign out on exit.
+
+| If you want to… | What you need |
+| --- | --- |
+| Use chat without compiling voice support | Run `CGO_ENABLED=0 make build` instead of `make build`. File transfers and previews still work. |
+| Join voice rooms | Build with cgo and a C compiler. Install the [Opus runtime](#voice) on the machine running the client. |
+| Play audio or video attachments | Install mpv on that machine. Video also needs an X11 or Wayland display. |
+| Connect over SSH | Allocate a terminal with `ssh -t`. File paths, the keyring and audio devices belong to the remote host. |
+
+### Your first conversation
+
+1. Use **↑/↓** and **Enter** to open a conversation, or **Ctrl+K** to find a person or channel by name.
+2. Type a message and press **Enter** to send. To read first, press **Esc** and move through history with **j/k**.
+3. Press **r** to quote the selected message or **i** to resume your draft. Press **?** in history or the inbox for help.
+4. Press **Ctrl+C** to quit. Unsent drafts disappear when you exit.
+
+**Choosing a login command.** `chat https://chat.example.org` opens the inbox. `login https://chat.example.org` lists channels and signs out. Both are one-shot commands. To pick a configured profile, run `./bin/kallisti-tui chat` without a URL.
+
+**Presence and privacy.** Both commands request mute and deafen. Server policy can restore an old voice channel before mute takes effect. Opening text chat leaves voice on your other device, but joining voice here can take it over. While connected, this session may pause mobile push. Account and channel names can remain in terminal scrollback.
 
 ### Server profiles and persistent login
 
@@ -29,7 +55,7 @@ Create a profile once. A profile gives an HTTPS server a short name. You can use
 ./bin/kallisti-tui chat work
 ```
 
-**Only `login work` saves a session.** Check the server shown before entering your password. The OS keyring holds the session token. The client never saves your password. Quit with **q** or **Ctrl+C** and run `chat work` to return without typing credentials. Use `chat` alone to pick a profile by name. A saved login never restarts your audio devices.
+**Only `login` with a profile name saves a session.** Check the server shown before entering your password. The OS keyring holds the session token. The client never saves your password. Quit with **q** or **Ctrl+C** and run `chat work` to return without typing credentials. Use `chat` alone to pick a profile by name. A saved login never restarts your audio devices.
 
 | Command | Result |
 | --- | --- |
@@ -120,6 +146,19 @@ The picker lists the current directory until you type a filename fragment. It th
 
 Paths are on the machine running the TUI, including over SSH. Use a relative path, an absolute path or `~/`. Enter spaces literally, without shell quotes. Uploads require a nonempty regular file within the server’s size limit. The final path component cannot be a symlink. Transfers have a two-minute timeout. Downloads require an existing directory on a filesystem with hard links. Existing files are never overwritten.
 
+#### Try all four attachment types
+
+From the repository root, start the client and choose a conversation where test messages are welcome. Press **Ctrl+A** for each path below, paste it and press **Enter** to attach it. Each upload goes to the server immediately.
+
+```text
+README.md
+testdata/builtin/media/blue.png
+testdata/builtin/media/tone.wav
+testdata/builtin/media/pattern.webm
+```
+
+If the server allows four attachments, send them together. Otherwise send smaller batches. Press **Esc**, select the sent message and press **o**. Switch files with **←/→** and press **Enter** to open each one. The tone and video are deliberately short. Try **s** to save a copy under a new name.
+
 ### Replies and threads
 
 Press **Esc** to browse and **j/k** to select a message. Press **r** to quote it in the same conversation. **Ctrl+R** removes the quote and keeps your text. On a reply, **g** selects the original without moving the read marker. For older quotes, repeat **g** to load one earlier page at a time.
@@ -207,13 +246,15 @@ GitHub Actions runs five independent jobs on pushes and pull requests. The four 
 
 ### Built-in server integration
 
-The fifth job runs the session experiment against [Kallisti c52d1c8](https://github.com/kallisti-chat/kallisti/commit/c52d1c80e15e38c6c28e8d96c4356aef4c663026). To repeat it locally, use a clone containing that commit.
+The fifth job tests the client against [Kallisti c52d1c8](https://github.com/kallisti-chat/kallisti/commit/c52d1c80e15e38c6c28e8d96c4356aef4c663026). To repeat it locally, use a clone containing that commit.
 
 ```sh
 KALLISTI_SRC=/path/to/kallisti make integration
 ```
 
-The script extracts the selected server tree into a temporary directory, copies the client package and test helpers into the server module, and runs the tests with the race detector. This lets the fixture use upstream internal packages. The server module requires Go 1.27.5 and may download its toolchain and dependencies. Both checkouts stay untouched. The fixture uses loopback TLS, an in-memory database, synthetic voice packets and a local push callback.
+The script extracts the selected server tree into a temporary directory, copies the client package and test helpers into the server module, and runs the tests with the race detector. This lets the fixture use upstream internal packages. The server module requires Go 1.27.5 and may download its toolchain and dependencies. Both checkouts stay untouched. The fixture uses loopback TLS, an in-memory database, synthetic voice packets and a local push callback. It also sends text, PNG, WAV and WebM attachments in one message and checks that a second account downloads identical bytes.
+
+To check playback separately, install mpv and run `go test -v -count=1 ./internal/inbox -run TestHeadlessPlayback`. This test decodes the WAV and WebM samples with audio and video output disabled. It skips when mpv is unavailable. Use the [attachment walkthrough](#try-all-four-attachment-types) to check your speakers and display.
 
 **Presence matters.** A terminal session can suppress push on other devices. On a server where the root channel permits voice, a sole login can also restore the last voice channel before mute and deafen take effect. See the [session findings](DESIGN.md#session-experiment-results) before using the protocol outside the fixture.
 
