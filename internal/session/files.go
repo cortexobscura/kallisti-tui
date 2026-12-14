@@ -139,13 +139,18 @@ func (c *Chat) Download(ctx context.Context, u Upload, filename string) error {
 	if _, err := root.Lstat(name); !errors.Is(err, os.ErrNotExist) {
 		return errors.New("file exists or unavailable · choose another path")
 	}
-	// publish only the complete file. link fails if another writer claimed the path.
+	// stage in the destination directory so publication stays on one filesystem.
 	tmp := ".kallisti-" + rand.Text()
 	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return errors.New("cannot create destination file")
 	}
-	defer func() { _ = f.Close(); _ = root.Remove(tmp) }()
+	defer func() {
+		_ = f.Close()
+		if tmp != "" {
+			_ = root.Remove(tmp)
+		}
+	}()
 	if err := c.ReadAttachment(ctx, u, f); err != nil {
 		return err
 	}
@@ -155,8 +160,24 @@ func (c *Chat) Download(ctx context.Context, u Upload, filename string) error {
 	if ctx.Err() != nil {
 		return errors.New("download cancelled")
 	}
-	if err := root.Link(tmp, name); err != nil {
-		return errors.New("cannot save file · choose a new path on a filesystem with hard links")
+	err = root.Link(tmp, name)
+	if err == nil {
+		return nil
 	}
+	if errors.Is(err, os.ErrExist) {
+		return errors.New("file exists · choose another path")
+	}
+	// some volumes reject links with EPERM. only an exclusive rename
+	// can safely move the verified file if another writer races us.
+	if ctx.Err() != nil {
+		return errors.New("download cancelled")
+	}
+	if err := renameExclusive(root, tmp, name); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return errors.New("file exists · choose another path")
+		}
+		return errors.New("cannot save safely · choose a writable directory supporting hard links or exclusive rename")
+	}
+	tmp = "" // the move consumed the temporary name
 	return nil
 }

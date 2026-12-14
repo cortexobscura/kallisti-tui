@@ -1,6 +1,7 @@
 package session
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -156,5 +157,22 @@ func TestDownloadRace(t *testing.T) {
 	}
 	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 {
 		t.Fatal("temporary file left behind")
+	}
+}
+
+func TestDownloadCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	dir := t.TempDir()
+	c := transferChat(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprint(w, "hi")
+		w.(http.Flusher).Flush()
+		cancel()
+	})
+	if err := c.Download(ctx, Upload{URL: "/files/abc/test", Size: 5}, filepath.Join(dir, "copy")); err == nil {
+		t.Fatal("cancelled download succeeded")
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+		t.Fatal("cancelled download left files behind")
 	}
 }

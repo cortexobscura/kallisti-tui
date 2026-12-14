@@ -167,7 +167,7 @@ The TUI saves blocked names in a private file under its configuration directory 
 
 The picker lists the current directory until you type a filename fragment. It then searches subdirectories for those letters in order, ignoring case. It skips hidden entries and symlinks, limits each search to 20,000 entries and lists only the top level at `/`. Narrow the directory if you reach the limit.
 
-Paths are on the machine running the TUI, including over SSH. Use a relative path, an absolute path or `~/`. Enter spaces literally, without shell quotes. Uploads require a nonempty regular file within the server’s size limit. The final path component cannot be a symlink. Transfers have a two-minute timeout. Downloads require an existing directory on a filesystem with hard links. Existing files are never overwritten.
+Paths are on the machine running the TUI, including over SSH. Use a relative path, an absolute path or `~/`. Enter spaces literally, without shell quotes. Uploads require a nonempty regular file within the server’s size limit. The final path component cannot be a symlink. Transfers have a two-minute timeout. Choose an existing directory for downloads. The client saves the verified file using a hard link. On Linux and macOS it can also use an exclusive rename if the volume supports it. If neither operation works, choose another destination. Existing files and symlinks are never overwritten.
 
 #### Try all four attachment types
 
