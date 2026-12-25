@@ -24,7 +24,7 @@ The client is in active development for [Kallisti servers](https://github.com/ka
 
 ## Quick start
 
-You need Git, Make, Go 1.27.4 or newer, a trusted interactive terminal and an existing password account on a Kallisti server with built-in authentication. Use your server’s HTTPS origin in place of `https://chat.example.org`.
+You need Git, Make, Go 1.27.5 or newer, a trusted interactive terminal and an existing password account on a Kallisti server with built-in authentication. Use your server’s HTTPS origin in place of `https://chat.example.org`.
 
 ```sh
 git clone https://github.com/cortexobscura/kallisti-tui.git
@@ -269,7 +269,7 @@ The inbox reloads channels, DMs, unread counts and the active conversation from 
 
 ## Development
 
-Use Go 1.27.4, Git and Make. Install the same tools as CI and put the Go binary directory on your PATH.
+Use Go 1.27.5, Git and Make. Install the same tools as CI and put the Go binary directory on your PATH.
 
 ```sh
 go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
