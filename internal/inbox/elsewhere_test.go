@@ -1,6 +1,7 @@
 package inbox
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -96,21 +97,74 @@ func TestHiddenListCountAfterReconnect(t *testing.T) {
 	expectHeader(t, m, "#chat  1 unread · @1 ")
 }
 
-func TestHiddenListCountFitsAnyTitle(t *testing.T) {
-	for _, name := range []string{strings.Repeat("long", 40), strings.Repeat("漢字", 40), strings.Repeat("1️⃣", 40), strings.Repeat("👩‍🚀🎉", 40), "e\u0301" + strings.Repeat("ж", 90)} {
-		for _, plain := range []bool{true, false} {
-			for width := 16; width < 82; width++ {
-				m := visit(t, 2, width)
-				m.plain = plain
-				m.active.name = "#" + name
-				m.rooms[1].mentions = 1234
-				want := "1 unread · @1234 "
-				if width < 30 {
-					want = "•1 @1234 "
+func TestHiddenListCountLeavesTheName(t *testing.T) {
+	unverified := session.Message{ID: 7, Channel: 2, Author: "eve", Text: "sample"}
+	webhook := unverified
+	webhook.Webhook = 42
+	kinds := []struct {
+		prefix   string
+		focus    mode
+		reply    *session.Message
+		readOnly bool
+	}{
+		{prefix: " ", focus: browse},
+		{prefix: " To ", focus: compose},
+		{prefix: " Read-only · ", focus: browse, readOnly: true},
+		{prefix: " [webhook] To ", focus: compose, reply: &webhook},
+		{prefix: " [unverified] To ", focus: compose, reply: &unverified},
+	}
+	names := []string{"chat", "announcements", strings.Repeat("long", 40), strings.Repeat("漢字", 40), strings.Repeat("1️⃣", 40), strings.Repeat("👩‍🚀🎉", 40), "e\u0301" + strings.Repeat("ж", 90)}
+	for _, kind := range kinds {
+		for _, name := range names {
+			for _, mentions := range []int{1, 1234} {
+				for width := 16; width < 82; width++ {
+					m := visit(t, 2, width)
+					r := m.active
+					r.name = "#" + name
+					m.rooms[1].mentions = mentions
+					m.mode = kind.focus
+					if kind.reply != nil {
+						r.messages, r.reply = []session.Message{*kind.reply}, kind.reply.ID
+					}
+					if kind.readOnly {
+						r.mirror = 9
+						m.restrictions = []session.Restriction{{Channel: 9}}
+					}
+					full, short := fmt.Sprintf("1 unread · @%d ", mentions), fmt.Sprintf("•1 @%d ", mentions)
+					// the gap and the count, then an ellipsis when something is cut.
+					whole := kind.prefix + r.name
+					room := func(count string) int { return width - ansi.StringWidth(count) - 2 }
+					least := kind.prefix + strings.TrimSuffix(shorten(r.name, 9), "…")
+					got := header(m)
+					expectHeader(t, m, kind.prefix[:min(len(kind.prefix), 13)])
+					switch {
+					case strings.Contains(got, full):
+						if !strings.HasPrefix(got, whole) {
+							t.Fatalf("width %d: full count cut the name: %q", width, got)
+						}
+					case strings.Contains(got, short):
+						if !strings.HasPrefix(got, least) {
+							t.Fatalf("width %d: short count cut too much: %q", width, got)
+						}
+						if ansi.StringWidth(whole)+1 <= room(full) {
+							t.Fatalf("width %d: full count fits: %q", width, got)
+						}
+					default:
+						if ansi.StringWidth(least)+1 <= room(short) {
+							t.Fatalf("width %d: lost the count: %q", width, got)
+						}
+						if want := strings.TrimRight(fit(whole, width-1), "… "); !strings.HasPrefix(got, want) {
+							t.Fatalf("width %d: cut without a count: %q", width, got)
+						}
+					}
+					if width >= 40 && !strings.Contains(got, fmt.Sprintf("@%d ", mentions)) {
+						t.Fatalf("width %d: no count: %q", width, got)
+					}
+					m.plain, m.height = false, 7
+					if again := header(m); again != got {
+						t.Fatalf("width %d: colour changed %q to %q", width, got, again)
+					}
 				}
-				expectHeader(t, m, "…  "+want)
-				m.height = 7
-				expectHeader(t, m, want)
 			}
 		}
 	}
