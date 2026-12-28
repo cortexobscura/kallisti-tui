@@ -1,5 +1,6 @@
 #!/bin/sh
 # verify, unpack and start a release archive the way a user would.
+# run it from the repository root.
 # usage: release-smoke.sh DIR PLATFORM COMMIT present|absent
 # the last argument says whether this system has libopus.
 set -eu
@@ -20,6 +21,17 @@ archive=${1##*/}
 )
 tar -C "$work" -xzf "$dir/$archive"
 name=${archive%.tar.gz}
+
+# the project's own license, and the notices of what is compiled in.
+cmp LICENSE "$work/$name/LICENSE"
+set -- go github.com/gen2brain/malgo github.com/ebitengine/purego github.com/zalando/go-keyring
+case $platform in
+macos-*) set -- "$@" github.com/zalando/go-keyring/internal/shellescape ;;
+esac
+for path; do
+	test -s "$work/$name/licenses/$path/LICENSE" || { echo "no license for $path" >&2 && exit 1; }
+done
+
 "$work/$name/kallisti-tui" --help >/dev/null
 "$work/$name/kallisti-tui" --version >"$work/out"
 cat "$work/out"
