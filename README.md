@@ -376,3 +376,7 @@ Once the workflow is on `main`, open **Actions → Kallisti notifications → Ru
 The workflow posts short summaries and GitHub links for issue and PR activity, comments and reviews, pushes to `main`, new branches and tags, forks, published releases and failed CI, Pages or upstream compatibility runs. It omits comment bodies, diffs, raw security alerts, individual job updates and comments directly on commits. Automatic runs skip delivery when the secret is unavailable, including restricted fork review events.
 
 PR lifecycle notifications cover same-repository PRs targeting `main`. Opening a fork PR does not send a notification. When a PR from either source merges, the push to `main` sends one message linking to the PR if GitHub can match the new tip to the merge. Otherwise it links to the commit. No additional secret or repository policy change is needed.
+
+## License
+
+kallisti-tui is released under the [MIT License](LICENSE).
