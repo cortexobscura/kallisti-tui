@@ -456,6 +456,9 @@ func runSession(t *testing.T, lobby bool) {
 	if !slices.Contains(reopened.Initial.Follows, thread.ID) || len(reopened.Initial.Threads) != 0 {
 		t.Fatal("archived thread in initial list or not followed")
 	}
+	if !slices.Contains(reopened.Initial.Summary, session.Summary{Channel: thread.ID, Latest: answer.ID, Mentions: 1}) {
+		t.Fatal("missing summary of an archived thread")
+	}
 	check(bob.Send(ctx, thread.ID, 0, "back again", "reopen"))
 	event(bob, "message", "reopen")
 	for posted := false; ; {

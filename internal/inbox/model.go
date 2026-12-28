@@ -316,6 +316,7 @@ func (m *model) receive(e session.Event) tea.Cmd {
 			}
 		}
 	case "read":
+		m.rememberRead(e)
 		if r == nil || (!e.Back && e.ReadID < r.read) {
 			return nil
 		}

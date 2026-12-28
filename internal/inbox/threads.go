@@ -29,11 +29,38 @@ func (m *model) addThread(t session.Thread) *room {
 	r := m.add(t.ID, name, false)
 	r.thread = &t
 	if !known {
-		r.read = m.chat.Initial.Reads[t.ID]
+		m.initialUnread(r)
 	}
 	r.setSlowMode(parent.slowMode)
 	m.starts[t.Start] = r
 	return r
+}
+
+// archived threads are missing from the initial list, but the server still
+// sends the read marks and summaries of those the user follows.
+func (m *model) initialUnread(r *room) {
+	e := m.chat.Initial
+	r.read = e.Reads[r.id]
+	for _, s := range e.Summary {
+		if s.Channel == r.id {
+			r.latest = s.Latest
+			if s.Latest > r.read {
+				r.mentions = s.Mentions
+			}
+		}
+	}
+}
+
+// keep read marks current for threads that are added later.
+func (m *model) rememberRead(e session.Event) {
+	initial := &m.chat.Initial
+	if !e.Back && e.ReadID < initial.Reads[e.Channel] {
+		return
+	}
+	if initial.Reads == nil {
+		initial.Reads = make(map[int64]int64)
+	}
+	initial.Reads[e.Channel] = e.ReadID
 }
 
 // a message that reopens an archived thread arrives before the thread itself.
