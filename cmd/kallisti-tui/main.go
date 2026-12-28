@@ -7,10 +7,13 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"runtime"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/cortexobscura/kallisti-tui/internal/audio"
 	"github.com/cortexobscura/kallisti-tui/internal/inbox"
 	"github.com/cortexobscura/kallisti-tui/internal/session"
 	"golang.org/x/term"
@@ -22,6 +25,7 @@ const usage = `usage: kallisti-tui chat|login|recover https://chat.example.org
        kallisti-tui profile remove|forget NAME
        kallisti-tui login|logout NAME
        kallisti-tui chat [NAME]
+       kallisti-tui --version
 
 login NAME saves a session in the OS keyring. URL commands are one-shot.
 logout revokes a saved session. forget only deletes it locally`
@@ -65,11 +69,37 @@ func prompt(label string, hidden bool) (string, error) {
 	return value, nil
 }
 
+// the go toolchain stamps the version tag and commit of the checkout.
+func version(info *debug.BuildInfo) string {
+	number, commit := info.Main.Version, "unknown"
+	if number == "" {
+		number = "(devel)"
+	}
+	for _, setting := range info.Settings {
+		if setting.Key == "vcs.revision" {
+			commit = setting.Value
+		}
+	}
+	return fmt.Sprintf("kallisti-tui %s commit %s %s %s/%s", number, commit, info.GoVersion, runtime.GOOS, runtime.GOARCH)
+}
+
 type ask func(string, bool) (string, error)
 
 func run(ctx context.Context, args []string, out io.Writer, input ask) (err error) {
 	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h") {
 		_, err = fmt.Fprintln(out, usage)
+		return err
+	}
+	if len(args) == 1 && args[0] == "--version" {
+		info, ok := debug.ReadBuildInfo()
+		if !ok {
+			return errors.New("build information unavailable")
+		}
+		voice := "voice codec loaded (libopus)"
+		if e := audio.Available(); e != nil {
+			voice = e.Error()
+		}
+		_, err = fmt.Fprintf(out, "%s\n%s\n", version(info), voice)
 		return err
 	}
 	if len(args) > 0 && (args[0] == "profile" || args[0] == "logout" || (args[0] == "chat" && len(args) == 1) || (len(args) == 2 && (args[0] == "chat" || args[0] == "login") && !strings.Contains(args[1], ":"))) {
