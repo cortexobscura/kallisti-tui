@@ -190,6 +190,39 @@ jobs:
             opus: brew install opus
     steps: *start
 
+  # everything publish does except creating the release, on the newest real tag.
+  rehearse-publish:
+    name: rehearse publish
+    if: github.event_name != 'push'
+    needs: bundle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+      - name: Accept the tag on its own commit and refuse it on another
+        shell: bash
+        run: |
+          tag=$(git for-each-ref --sort=-creatordate --count=1 --format='%(refname:strip=2)' 'refs/tags/v*')
+          commit=$(git rev-parse --verify "refs/tags/$tag^{commit}")
+          sh .github/scripts/release-check-tag.sh "$tag"
+          sh .github/scripts/release-publish.sh release "$tag" "$commit" --dry-run
+          if sh .github/scripts/release-publish.sh release "$tag" "$(git rev-parse "$commit^")" --dry-run 2>refused; then
+            echo "accepted a wrong commit" >&2
+            exit 1
+          fi
+          grep -F "refused: $tag points to $commit" refused
+
   publish:
     name: publish
     if: github.event_name == 'push' && github.ref_type == 'tag'
@@ -203,18 +236,13 @@ jobs:
       GH_REPO: ${{ github.repository }}
       TAG: ${{ github.ref_name }}
     steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release
           path: release
       - name: Publish the tested archives
-        shell: bash
-        run: |
-          (cd release && sha256sum --strict -c SHA256SUMS)
-          # the tag may have moved while the archives were tested.
-          test "$(gh api "repos/$GH_REPO/commits/tags/$TAG" --jq .sha)" = "$COMMIT"
-          flags=()
-          if [[ "$TAG" == *-rc.* ]]; then
-            flags=(--prerelease --latest=false)
-          fi
-          gh release create "$TAG" release/* --verify-tag --title "$TAG" --generate-notes "${flags[@]}"
+        run: sh .github/scripts/release-publish.sh release "$TAG" "$COMMIT"

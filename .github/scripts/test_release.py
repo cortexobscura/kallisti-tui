@@ -1,5 +1,6 @@
-"""check which tags the release workflow accepts, in a throwaway repository."""
+"""check which tags the release workflow accepts and how it publishes, offline."""
 
+import hashlib
 import os
 import pathlib
 import subprocess
@@ -7,6 +8,7 @@ import tempfile
 import unittest
 
 SCRIPT = pathlib.Path(__file__).with_name("release-check-tag.sh")
+PUBLISH = SCRIPT.with_name("release-publish.sh")
 ENV = {
     "PATH": os.environ["PATH"],
     "GIT_CONFIG_GLOBAL": os.devnull,
@@ -55,6 +57,63 @@ class CheckTag(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("is not vX.Y.Z", result.stderr)
         self.assertNotEqual(self.check("v9.9.9").returncode, 0)
+
+
+class Publish(unittest.TestCase):
+    """run the publish script against a stand-in for gh that knows one tag."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = pathlib.Path(temp.name)
+        self.dir = self.root / "release"
+        self.dir.mkdir()
+        (self.dir / "a.tar.gz").write_bytes(b"archive")
+        digest = hashlib.sha256(b"archive").hexdigest()
+        (self.dir / "SHA256SUMS").write_text(f"{digest}  a.tar.gz\n")
+        gh = self.root / "gh"
+        gh.write_text(
+            """#!/bin/sh
+case "$1 $2" in
+"api repos/o/r/commits/refs/tags/$KNOWN") echo good ;;
+"release create") echo "$@" >"$CREATED" ;;
+*) echo "HTTP 422" >&2; exit 1 ;;
+esac
+"""
+        )
+        gh.chmod(0o755)
+        self.created = self.root / "created"
+
+    def publish(self, tag, commit, *options, known=None):
+        env = {
+            "PATH": f"{self.root}:{os.environ['PATH']}",
+            "GH_REPO": "o/r",
+            "KNOWN": known or tag,
+            "CREATED": str(self.created),
+        }
+        command = ["sh", PUBLISH, "release", tag, commit, *options]
+        return subprocess.run(command, cwd=self.root, env=env, capture_output=True, text=True)
+
+    def test_publishes_and_marks_candidates(self):
+        base = "release create {0} release/SHA256SUMS release/a.tar.gz --verify-tag --title {0} --generate-notes"
+        for tag, flags in (("v0.1.0", ""), ("v0.1.0-rc.1", " --prerelease --latest=false")):
+            result = self.publish(tag, "good")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(self.created.read_text().strip(), base.format(tag) + flags)
+
+    def test_dry_run_creates_nothing(self):
+        result = self.publish("v0.1.0", "good", "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("would run: gh release create v0.1.0 ", result.stdout)
+        self.assertFalse(self.created.exists())
+
+    def test_refuses_what_was_not_tested(self):
+        self.assertIn("points to good", self.publish("v0.1.0", "other").stderr)
+        self.assertNotEqual(self.publish("v0.1.0", "good", known="v0.2.0").returncode, 0)
+        self.assertNotEqual(self.publish("v0.1.0", "good", "--dryrun").returncode, 0)
+        (self.dir / "a.tar.gz").write_bytes(b"changed")
+        self.assertNotEqual(self.publish("v0.1.0", "good").returncode, 0)
+        self.assertFalse(self.created.exists())
 
 
 if __name__ == "__main__":
