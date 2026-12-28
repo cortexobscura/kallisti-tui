@@ -87,11 +87,12 @@ func (m *model) estimated(r *room) bool {
 }
 
 // elsewhere counts what a hidden list would mark, except the open conversation.
-func (m *model) elsewhere() string {
+// it returns a full form and a short one.
+func (m *model) elsewhere() []string {
 	items := slices.DeleteFunc(m.entries(), func(e entry) bool { return e.room == m.active })
 	unread := countUnread(items)
 	if unread == 0 {
-		return ""
+		return nil
 	}
 	mentions, guess := 0, ""
 	for _, e := range items {
@@ -108,14 +109,32 @@ func (m *model) elsewhere() string {
 			guess = "?"
 		}
 	}
-	count, gap := fmt.Sprintf("%d unread", unread), " · "
-	if m.width < 30 {
-		count, gap = fmt.Sprintf("•%d", unread), " "
-	}
+	full, short := fmt.Sprintf("%d unread", unread), fmt.Sprintf("•%d", unread)
 	if mentions > 0 {
-		count += fmt.Sprintf("%s@%d%s", gap, mentions, guess)
+		mark := fmt.Sprintf("@%d%s", mentions, guess)
+		full, short = full+" · "+mark, short+" "+mark
 	}
-	return count
+	return []string{full, short}
+}
+
+// addCount puts the first count that leaves the name whole after the title. the
+// last one may cut a long name, but not what precedes it or its first cells.
+func (m *model) addCount(title, prefix, name string, counts []string) string {
+	for i, count := range counts {
+		keep := prefix + name
+		if i == len(counts)-1 {
+			keep = prefix + strings.TrimSuffix(shorten(name, 9), "…")
+		}
+		short := shorten(title, m.width-ansi.StringWidth(count)-3)
+		if !strings.HasPrefix(short, keep) {
+			continue
+		}
+		if strings.Contains(count, "@") && !m.plain {
+			count = m.paint(count, highlight) + "\x1b[" + accent + "m"
+		}
+		return short + "  " + count
+	}
+	return title
 }
 
 func (m *model) sidebar(w, h int) []string {
@@ -349,7 +368,8 @@ func (m *model) screen() string {
 	title := "Inbox"
 	hint := "↑↓ choose   Enter open   Ctrl+K chats   Ctrl+F messages   ? help   q quit"
 	status := m.notice
-	away, tag := "", ""
+	var away []string
+	prefix, name := " ", ""
 	var rows []string
 	body := m.contentHeight(h) - 4
 	if m.help {
@@ -367,7 +387,8 @@ func (m *model) screen() string {
 		}
 	} else {
 		r := m.active
-		title = oneLine(r.name)
+		name = oneLine(r.name)
+		title = name
 		if n := len(r.messages) - r.selected - 1; n > 0 {
 			title += fmt.Sprintf("  ↓%d", n)
 		}
@@ -397,7 +418,8 @@ func (m *model) screen() string {
 			}
 		}
 		if m.mode == compose {
-			title = "To " + oneLine(r.name)
+			prefix = " To "
+			title = "To " + name
 			if r.reply != 0 {
 				for _, msg := range r.messages {
 					if msg.ID == r.reply {
@@ -405,8 +427,8 @@ func (m *model) screen() string {
 							title += "  ↳ " + hiddenMessage
 							break
 						}
-						tag = authorTag(msg)
-						title = tag + title + "  ↳ " + oneLine(msg.Author) + ": " + oneLine(concealed(msg.Text))
+						prefix = " " + authorTag(msg) + "To "
+						title = authorTag(msg) + title + "  ↳ " + oneLine(msg.Author) + ": " + oneLine(concealed(msg.Text))
 						break
 					}
 				}
@@ -418,6 +440,7 @@ func (m *model) screen() string {
 			status, r.scroll = field("> ", r.draft, r.cursor, r.scroll, w)
 		}
 		if m.readOnly(r) {
+			prefix = " Read-only ·" + prefix
 			title = "Read-only · " + title
 		}
 		if m.action != nil {
@@ -473,6 +496,7 @@ func (m *model) screen() string {
 		if m.file != nil && m.file.viewer != nil {
 			side = 0
 			title, rows, status, hint = m.viewerView(w, body)
+			prefix, name = " ", title
 		}
 		if side == 0 {
 			away = m.elsewhere()
@@ -486,15 +510,7 @@ func (m *model) screen() string {
 			}
 		}
 	}
-	header := " " + title
-	// a long title gives way to the count, but the author tag of a reply does not.
-	if short := shorten(header, w-ansi.StringWidth(away)-3); away != "" && strings.Contains(short, tag) {
-		header = short + "  "
-		if strings.Contains(away, "@") && !m.plain {
-			away = m.paint(away, highlight) + "\x1b[" + accent + "m"
-		}
-		header += away
-	}
+	header := m.addCount(" "+title, prefix, name, away)
 	identity := oneLine(m.me) + " · " + oneLine(strings.TrimPrefix(m.server, "https://")) + " "
 	if ansi.StringWidth(header)+ansi.StringWidth(identity)+2 <= w {
 		header = fit(header, w-ansi.StringWidth(identity)) + identity
