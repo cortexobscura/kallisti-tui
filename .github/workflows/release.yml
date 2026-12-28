@@ -1,0 +1,220 @@
+name: Release
+
+# a pushed tag publishes. a manual run and a pull request only rehearse.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - .github/scripts/release-*.sh
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # build the pull request's own commit, not a merge commit that disappears.
+  COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+
+jobs:
+  check:
+    name: check tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = "$COMMIT"
+      - name: Refuse a tag outside main
+        if: github.event_name == 'push'
+        run: sh .github/scripts/release-check-tag.sh "$GITHUB_REF_NAME"
+
+  linux:
+    name: build ${{ matrix.platform }}
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # an older debian keeps the glibc requirement low.
+          - platform: linux-x86_64-glibc
+            image: golang:1.27.5-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e
+            packages: apt-get update && apt-get install -y libopus0
+          - platform: linux-x86_64-musl
+            image: golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa
+            packages: apk add --no-cache git gcc musl-dev opus
+    container: ${{ matrix.image }}
+    steps:
+      - name: Install build tools and Opus
+        run: ${{ matrix.packages }}
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.ref }}
+          persist-credentials: false
+      - name: Let git read the checkout inside the container
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - run: go test ./...
+      - run: sh .github/scripts/release-build.sh ${{ matrix.platform }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build-${{ matrix.platform }}
+          path: dist/release/*.tar.gz
+          if-no-files-found: error
+
+  macos:
+    name: build ${{ matrix.platform }}
+    needs: check
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-arm64
+            runner: macos-15
+          - platform: macos-x86_64
+            runner: macos-15-intel
+    env:
+      # the oldest macos that go 1.27 supports. the default is the runner's own.
+      MACOSX_DEPLOYMENT_TARGET: '13.0'
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.ref }}
+          persist-credentials: false
+      - uses: actions/setup-go@4b73464bb391d4059bd26b0524d20df3927bd417 # v6.3.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: brew install opus
+      - run: go test ./...
+      - run: sh .github/scripts/release-build.sh ${{ matrix.platform }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build-${{ matrix.platform }}
+          path: dist/release/*.tar.gz
+          if-no-files-found: error
+
+  bundle:
+    name: checksums
+    needs: [linux, macos]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: build-*
+          path: release
+          merge-multiple: true
+      - name: Write checksums for exactly the expected archives
+        run: |
+          cd release
+          for platform in linux-x86_64-glibc linux-x86_64-musl macos-arm64 macos-x86_64; do
+            if [ "$GITHUB_EVENT_NAME" = push ]; then
+              test -f "kallisti-tui-$GITHUB_REF_NAME-$platform.tar.gz"
+            fi
+            sha256sum kallisti-tui-*-"$platform".tar.gz
+          done | tee ../SHA256SUMS
+          test "$(wc -l < ../SHA256SUMS)" -eq 4
+          test "$(find . -type f | wc -l)" -eq 4
+          mv ../SHA256SUMS .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: release/*
+          if-no-files-found: error
+
+  start-linux:
+    name: start on ${{ matrix.image }}
+    needs: bundle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        # not pinned: these stand for the systems users have today.
+        include:
+          - image: debian:bookworm-slim
+            platform: linux-x86_64-glibc
+            opus: apt-get update && apt-get install -y libopus0
+          - image: debian:stable-slim
+            platform: linux-x86_64-glibc
+            opus: apt-get update && apt-get install -y libopus0
+          - image: archlinux:base
+            platform: linux-x86_64-glibc
+            opus: pacman -Syu --noconfirm opus
+          - image: alpine:latest
+            platform: linux-x86_64-musl
+            opus: apk add --no-cache opus
+    container: ${{ matrix.image }}
+    steps: &start
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.ref }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+      - name: Start without Opus
+        run: sh .github/scripts/release-smoke.sh release ${{ matrix.platform }} "$COMMIT" absent
+      - name: Install Opus
+        run: ${{ matrix.opus }}
+      - name: Start with Opus
+        run: sh .github/scripts/release-smoke.sh release ${{ matrix.platform }} "$COMMIT" present
+
+  start-macos:
+    name: start on ${{ matrix.runner }}
+    needs: bundle
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            platform: macos-arm64
+            opus: brew install opus
+          - runner: macos-15-intel
+            platform: macos-x86_64
+            opus: brew install opus
+    steps: *start
+
+  publish:
+    name: publish
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [start-linux, start-macos]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+      - name: Publish the tested archives
+        shell: bash
+        run: |
+          (cd release && sha256sum --strict -c SHA256SUMS)
+          # the tag may have moved while the archives were tested.
+          test "$(gh api "repos/$GH_REPO/commits/tags/$TAG" --jq .sha)" = "$COMMIT"
+          flags=()
+          if [[ "$TAG" == *-rc.* ]]; then
+            flags=(--prerelease --latest=false)
+          fi
+          gh release create "$TAG" release/* --verify-tag --title "$TAG" --generate-notes "${flags[@]}"
