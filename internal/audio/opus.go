@@ -56,6 +56,9 @@ var loadOpus = sync.OnceValue(func() error {
 	return errors.New("voice needs the libopus runtime")
 })
 
+// Available reports whether voice can load its codec. It opens no audio device.
+func Available() error { return loadOpus() }
+
 type microphone struct {
 	encoder    uintptr
 	samples    [frame]float32

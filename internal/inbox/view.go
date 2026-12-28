@@ -37,23 +37,11 @@ func Run(ctx context.Context, c *session.Chat, server string, account *session.S
 }
 
 func oneLine(s string) string { return strings.ReplaceAll(clean(s), "\n", " ") }
-
-// truncate can return a cell too many for clusters such as keycap emoji, so
-// measure its result and cut again.
-func shorten(s string, width int) string {
-	for limit := width; limit > 0; limit-- {
-		if short := ansi.Truncate(s, limit, "…"); ansi.StringWidth(short) <= width {
-			return short
-		}
-	}
-	return ""
-}
-
 func fit(s string, width int) string {
 	if width < 1 {
 		return ""
 	}
-	s = shorten(s, width)
+	s = ansi.Truncate(s, width, "…")
 	return s + strings.Repeat(" ", max(0, width-ansi.StringWidth(s)))
 }
 
@@ -69,16 +57,6 @@ const (
 	muted     = "90"
 	highlight = "1;7"
 )
-
-func countUnread(items []entry) int {
-	n := 0
-	for _, e := range items {
-		if e.room != nil && e.room.unread() {
-			n++
-		}
-	}
-	return n
-}
 
 func (m *model) sidebar(w, h int) []string {
 	items := m.entries()
@@ -119,27 +97,14 @@ func (m *model) sidebar(w, h int) []string {
 		if pos == idx {
 			prefix = "› "
 		}
-		// keep marks beside the name. the far edge of a wide inbox is easy to miss.
-		label := shorten(prefix+oneLine(e.label()), w-ansi.StringWidth(badge))
-		line := fit(label+badge, w)
+		line := fit(prefix+oneLine(e.label()), w-ansi.StringWidth(badge)) + badge
 		if pos == idx {
 			line = m.paint(line, highlight)
-		} else if e.room != nil && e.room.unread() {
-			line = m.paint(line, accent)
 		}
 		lines[i] = line
 	}
 	if len(items) == 0 && h > 0 {
 		lines[0] = fit("  No matches", w)
-	}
-	// shorter lists could lose the selected row to a hint.
-	if h >= 3 {
-		if start > 0 && countUnread(items[:start]) > 0 {
-			lines[0] = m.paint(fit(fmt.Sprintf("  ↑ %d unread", countUnread(items[:start+1])), w), accent)
-		}
-		if end := start + h; end < len(items) && countUnread(items[end:]) > 0 {
-			lines[h-1] = m.paint(fit(fmt.Sprintf("  ↓ %d unread", countUnread(items[end-1:])), w), accent)
-		}
 	}
 	return lines
 }

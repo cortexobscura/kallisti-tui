@@ -71,7 +71,6 @@ type model struct {
 	file                 *filePrompt
 	starts               map[int64]*room
 	follows              map[int64]bool
-	early                map[int64][]session.Event
 	find                 messageFinder
 	action               *messageAction
 	command              string
@@ -128,8 +127,6 @@ func newModel(ctx context.Context, c *session.Chat, server, me string) *model {
 	}
 	return m
 }
-
-func (r *room) unread() bool { return r.mentions > 0 || r.latest > r.read }
 
 func (m *model) add(id int64, name string, direct bool) *room {
 	r := m.rooms[id]
@@ -265,7 +262,6 @@ func (m *model) receive(e session.Event) tea.Cmd {
 		m.setFollows(e.Follows)
 	case "thread":
 		thread := m.addThread(e.Thread)
-		m.replayEarly(thread)
 		if a := m.action; thread != nil && a != nil && a.key == "t" && a.target.ID == e.Thread.Start && a.target.Channel == e.Thread.Channel {
 			m.action = nil
 			if a.pending {
@@ -316,7 +312,6 @@ func (m *model) receive(e session.Event) tea.Cmd {
 			}
 		}
 	case "read":
-		m.rememberRead(e)
 		if r == nil || (!e.Back && e.ReadID < r.read) {
 			return nil
 		}
@@ -330,7 +325,6 @@ func (m *model) receive(e session.Event) tea.Cmd {
 		msg := e.Message
 		r = m.rooms[msg.Channel]
 		if r == nil {
-			m.holdEarly(e)
 			return nil
 		}
 		if msg.ID > r.latest {
