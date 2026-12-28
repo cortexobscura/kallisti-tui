@@ -151,7 +151,7 @@ Message ownership requires a verified human author. Compare registered account I
 
 History pages merge by message ID and preserve the selected message. Drafts stay attached to their room until a matching send nonce returns. The client never retries an uncertain send automatically. Session exit discards the in-memory cache, including drafts. Loaded history is cleared on reconnect. Continuous sessions still need bounded history eviction.
 
-The view removes terminal and bidirectional controls, wraps by display width and uses grapheme boundaries for cursor movement. Bracketed paste is a single input event. The composer displays newlines inline so pasted content cannot act as navigation or send commands.
+The view removes terminal and bidirectional controls, wraps by display width and uses grapheme boundaries for cursor movement. Bracketed paste is a single input event. The composer displays newlines inline so pasted content cannot act as navigation or send commands. Inputs mark the cursor by reversing the character under it, so moving it never shifts the text.
 
 ### Local blocks
 

@@ -9,7 +9,6 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 	"github.com/cortexobscura/kallisti-tui/internal/session"
 )
 
@@ -18,7 +17,7 @@ type messageAction struct {
 	key               string
 	target            session.Message
 	value             string
-	cursor            int
+	cursor, scroll    int
 	choices           []string
 	index             int
 	pending           bool
@@ -264,13 +263,10 @@ func (m *model) actionFooter(w int) (string, string) {
 		line = label + "? " + oneLine(concealed(a.target.Text))
 		hint = "y delete permanently · n/Esc cancel"
 	case "t":
-		before := a.value[:a.cursor]
-		line = "Thread › " + ansi.TruncateLeft(before, max(0, ansi.StringWidth(before)-w+12), "…") + "▏" + a.value[a.cursor:]
+		line, a.scroll = field("Thread › ", a.value, a.cursor, a.scroll, w)
 		hint = "Enter create thread · Esc cancel"
 	case "e":
-		before := strings.ReplaceAll(a.value[:a.cursor], "\n", "↵ ")
-		after := strings.ReplaceAll(a.value[a.cursor:], "\n", "↵ ")
-		line = "Edit › " + ansi.TruncateLeft(before, max(0, ansi.StringWidth(before)-w+11), "…") + "▏" + after
+		line, a.scroll = field("Edit › ", a.value, a.cursor, a.scroll, w)
 		hint = "Enter save · Ctrl+U clear · Ctrl+J newline · Esc cancel"
 	case "+":
 		verb := "Add"

@@ -92,7 +92,7 @@ func TestMessageFinderPreview(t *testing.T) {
 	for range 40 {
 		m.findKey("pgdown", "")
 	}
-	view := m.findView(16, 7)
+	view := withoutCaret(m.findView(16, 7))
 	if strings.Contains(view, "\x1b") || !strings.Contains(view, "END") {
 		t.Fatal(view)
 	}

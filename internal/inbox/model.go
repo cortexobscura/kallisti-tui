@@ -32,7 +32,7 @@ type room struct {
 	selected, offset      int
 	loaded, loading, more bool
 	draft                 string
-	cursor                int
+	cursor, scroll        int
 	reply                 int64
 	pending               string
 	sentAt                time.Time
