@@ -128,6 +128,8 @@ func newModel(ctx context.Context, c *session.Chat, server, me string) *model {
 	return m
 }
 
+func (r *room) unread() bool { return r.mentions > 0 || r.latest > r.read }
+
 func (m *model) add(id int64, name string, direct bool) *room {
 	r := m.rooms[id]
 	if r == nil {
