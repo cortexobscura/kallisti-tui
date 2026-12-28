@@ -83,6 +83,7 @@ func (m *model) interrupt(reason error) tea.Cmd {
 	}
 	m.starts = nil
 	m.follows = nil
+	m.early = nil
 	m.rooms = nil
 	m.members = nil
 	m.active = nil
