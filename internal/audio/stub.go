@@ -19,5 +19,6 @@ func (*Engine) Stats() Stats                                 { return Stats{} }
 func (*Engine) End(uint32)                                   {}
 
 func (*Engine) Transmitting() bool { return false }
+func Available() error             { return unavailable }
 func NoiseAvailable() bool         { return false }
 func (*Engine) DeviceLoss() string { return "" }

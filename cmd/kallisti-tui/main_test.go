@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"runtime/debug"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -21,6 +22,23 @@ func TestRefuseInvalidArgumentsBeforePrompt(t *testing.T) {
 		if err == nil || strings.Contains(err.Error()+output.String(), "secret") {
 			t.Fatal("invalid or sensitive arguments accepted or printed")
 		}
+	}
+}
+
+func TestVersion(t *testing.T) {
+	info := &debug.BuildInfo{GoVersion: "go1.0", Main: debug.Module{Version: "v0.1.0-rc.1"}, Settings: []debug.BuildSetting{{Key: "vcs.revision", Value: "abc123"}}}
+	if got := version(info); !strings.HasPrefix(got, "kallisti-tui v0.1.0-rc.1 commit abc123 go1.0 ") {
+		t.Fatalf("unexpected version line %q", got)
+	}
+	if got := version(&debug.BuildInfo{}); !strings.HasPrefix(got, "kallisti-tui (devel) commit unknown ") {
+		t.Fatalf("unexpected unstamped version line %q", got)
+	}
+	var out bytes.Buffer
+	if err := run(t.Context(), []string{"--version"}, &out, nil); err != nil {
+		t.Fatal(err)
+	}
+	if lines := strings.Split(strings.TrimSpace(out.String()), "\n"); len(lines) != 2 || !strings.HasPrefix(lines[1], "voice ") {
+		t.Fatalf("missing version or voice line: %q", out.String())
 	}
 }
 
