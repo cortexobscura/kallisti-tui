@@ -356,7 +356,7 @@ To reproduce a failure, check out the TUI revision in the summary and substitute
 
 The [Release workflow](.github/workflows/release.yml) builds the archives, runs the tests on each build system, writes `SHA256SUMS`, then unpacks and starts every archive on Debian, Arch, Alpine and macOS, with and without Opus. No audio device is involved.
 
-- **Rehearse:** choose **Run workflow** in GitHub Actions, or open a pull request that changes the release workflow or its scripts. The run keeps the files in an artifact named `release` and publishes nothing.
+- **Rehearse:** choose **Run workflow** in GitHub Actions, or open a pull request that changes the release workflow or its scripts. The run keeps the files in an artifact named `release`, tries the publish checks on the newest tag and publishes nothing.
 - **Publish:** push a tag such as `v0.1.0-rc.1` or `v0.1.0` on a commit in `main`. The workflow refuses other tag formats and commits outside `main`. A tag with `-rc.` becomes a pre-release and is never marked latest.
 
 ## Interactive browser demo
