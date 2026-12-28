@@ -218,7 +218,7 @@ func (m *model) viewerView(w, h int) (string, []string, string, string) {
 				v.lines = append(v.lines, strings.Repeat(" ", max(0, (w-ansi.StringWidth(line))/2))+line)
 			}
 		} else if v.text != "" {
-			v.lines = strings.Split(ansi.Hardwrap(v.text, w, true), "\n")
+			v.lines = wrap(v.text, w)
 		}
 	}
 	if len(v.lines) == 0 {
