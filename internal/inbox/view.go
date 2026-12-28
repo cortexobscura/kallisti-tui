@@ -37,11 +37,23 @@ func Run(ctx context.Context, c *session.Chat, server string, account *session.S
 }
 
 func oneLine(s string) string { return strings.ReplaceAll(clean(s), "\n", " ") }
+
+// truncate can return a cell too many for clusters such as keycap emoji, so
+// measure its result and cut again.
+func shorten(s string, width int) string {
+	for limit := width; limit > 0; limit-- {
+		if short := ansi.Truncate(s, limit, "…"); ansi.StringWidth(short) <= width {
+			return short
+		}
+	}
+	return ""
+}
+
 func fit(s string, width int) string {
 	if width < 1 {
 		return ""
 	}
-	s = ansi.Truncate(s, width, "…")
+	s = shorten(s, width)
 	return s + strings.Repeat(" ", max(0, width-ansi.StringWidth(s)))
 }
 
@@ -108,7 +120,7 @@ func (m *model) sidebar(w, h int) []string {
 			prefix = "› "
 		}
 		// keep marks beside the name. the far edge of a wide inbox is easy to miss.
-		label := ansi.Truncate(prefix+oneLine(e.label()), max(0, w-ansi.StringWidth(badge)), "…")
+		label := shorten(prefix+oneLine(e.label()), w-ansi.StringWidth(badge))
 		line := fit(label+badge, w)
 		if pos == idx {
 			line = m.paint(line, highlight)
