@@ -170,6 +170,24 @@ func TestHiddenListCountLeavesTheName(t *testing.T) {
 	}
 }
 
+func TestAttachmentViewerCountsUnreadElsewhere(t *testing.T) {
+	m := visit(t, 2, 80)
+	m.receive(session.Event{Type: "history", Channel: 2, Messages: []session.Message{{ID: 7, Channel: 2, Author: "bob", Verified: true, Uploads: []session.Upload{{Name: "notes"}}}}})
+	key(m, "o")
+	if m.file == nil || m.file.viewer == nil {
+		t.Fatal("viewer is not open")
+	}
+	for _, width := range []int{200, 100, 82, 81, 40} {
+		m.width = width
+		expectHeader(t, m, "Attachment 1/1 · notes")
+		expectHeader(t, m, "@1 ")
+	}
+	m.width = 82
+	expectHeader(t, m, "  1 unread · @1 ")
+	key(m, "esc")
+	expectQuiet(t, m)
+}
+
 func TestHiddenListCountsWhatTheListMarks(t *testing.T) {
 	m := visit(t, 2, 80)
 	m.receive(session.Event{Type: "read", Channel: 1, ReadID: 12})
