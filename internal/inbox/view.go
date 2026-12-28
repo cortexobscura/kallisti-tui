@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -80,6 +81,43 @@ func countUnread(items []entry) int {
 	return n
 }
 
+// blocked authors are unknown until the unread history is loaded.
+func (m *model) estimated(r *room) bool {
+	return r.mentions > 0 && len(m.blocks) > 0 && !r.completeUnread()
+}
+
+// elsewhere counts what a hidden list would mark, except the open conversation.
+func (m *model) elsewhere() string {
+	items := slices.DeleteFunc(m.entries(), func(e entry) bool { return e.room == m.active })
+	unread := countUnread(items)
+	if unread == 0 {
+		return ""
+	}
+	mentions, guess := 0, ""
+	for _, e := range items {
+		r := e.room
+		if r == nil || !r.unread() {
+			continue
+		}
+		mentions += r.mentions
+		// the list shows a direct chat by its name, even with a plain mark.
+		if r.direct && r.mentions == 0 && !m.blocked(strings.TrimPrefix(r.name, "@")) {
+			mentions++
+		}
+		if m.estimated(r) {
+			guess = "?"
+		}
+	}
+	count, gap := fmt.Sprintf("%d unread", unread), " · "
+	if m.width < 30 {
+		count, gap = fmt.Sprintf("•%d", unread), " "
+	}
+	if mentions > 0 {
+		count += fmt.Sprintf("%s@%d%s", gap, mentions, guess)
+	}
+	return count
+}
+
 func (m *model) sidebar(w, h int) []string {
 	items := m.entries()
 	pos := min(m.index, len(items)-1)
@@ -103,7 +141,7 @@ func (m *model) sidebar(w, h int) []string {
 		if r := e.room; r != nil {
 			if r.mentions > 0 {
 				badge = fmt.Sprintf(" @%d", r.mentions)
-				if len(m.blocks) > 0 && !r.completeUnread() {
+				if m.estimated(r) {
 					badge += "?"
 				}
 			} else if r.latest > r.read {
@@ -311,6 +349,7 @@ func (m *model) screen() string {
 	title := "Inbox"
 	hint := "↑↓ choose   Enter open   Ctrl+K chats   Ctrl+F messages   ? help   q quit"
 	status := m.notice
+	away, tag := "", ""
 	var rows []string
 	body := m.contentHeight(h) - 4
 	if m.help {
@@ -366,7 +405,8 @@ func (m *model) screen() string {
 							title += "  ↳ " + hiddenMessage
 							break
 						}
-						title = authorTag(msg) + title + "  ↳ " + oneLine(msg.Author) + ": " + oneLine(concealed(msg.Text))
+						tag = authorTag(msg)
+						title = tag + title + "  ↳ " + oneLine(msg.Author) + ": " + oneLine(concealed(msg.Text))
 						break
 					}
 				}
@@ -434,7 +474,9 @@ func (m *model) screen() string {
 			side = 0
 			title, rows, status, hint = m.viewerView(w, body)
 		}
-		if side > 0 {
+		if side == 0 {
+			away = m.elsewhere()
+		} else {
 			nav := m.sidebar(side-2, body)
 			for i := range body {
 				if i >= len(rows) {
@@ -445,6 +487,14 @@ func (m *model) screen() string {
 		}
 	}
 	header := " " + title
+	// a long title gives way to the count, but the author tag of a reply does not.
+	if short := shorten(header, w-ansi.StringWidth(away)-3); away != "" && strings.Contains(short, tag) {
+		header = short + "  "
+		if strings.Contains(away, "@") && !m.plain {
+			away = m.paint(away, highlight) + "\x1b[" + accent + "m"
+		}
+		header += away
+	}
 	identity := oneLine(m.me) + " · " + oneLine(strings.TrimPrefix(m.server, "https://")) + " "
 	if ansi.StringWidth(header)+ansi.StringWidth(identity)+2 <= w {
 		header = fit(header, w-ansi.StringWidth(identity)) + identity

@@ -94,7 +94,7 @@ Recovery never saves its replacement session. Never pass a password or recovery 
 
 ## Keyboard inbox
 
-Start with unread direct messages and mentions, followed by other unread conversations. `@N` shows the server’s mention count (every incoming DM counts), `•` marks unread activity and `~` means you have a draft. Marks sit beside the name and unread rows are highlighted, without opening anything first. `↑ N unread` and `↓ N unread` count unread conversations outside the visible part of the list. Opening a conversation leaves the server read mark alone.
+Start with unread direct messages and mentions, followed by other unread conversations. `@N` shows the server’s mention count (every incoming DM counts), `•` marks unread activity and `~` means you have a draft. Marks sit beside the name and unread rows are highlighted, without opening anything first. `↑ N unread` and `↓ N unread` count unread conversations outside the visible part of the list. Below 82 columns an open conversation hides the list, so its header counts what is unread elsewhere: `3 unread · @1` means three other conversations with one mention or direct message among them. Below 30 columns this shortens to `•3 @1`. Opening a conversation leaves the server read mark alone.
 
 | Where | Key | Action |
 | --- | --- | --- |
