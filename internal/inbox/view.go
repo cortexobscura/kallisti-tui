@@ -49,6 +49,29 @@ func shorten(s string, width int) string {
 	return ""
 }
 
+// wrap breaks clean text into rows of at most width cells. ansi.Hardwrap counts
+// only the first character of clusters such as keycap emoji and returns rows
+// too wide, so measure whole clusters as fit does.
+func wrap(s string, width int) []string {
+	var rows []string
+	for _, line := range strings.Split(s, "\n") {
+		// a stray emoji selector would widen the margin drawn before the row.
+		line = strings.TrimLeft(line, "\ufe0f")
+		start, end, used := 0, 0, 0
+		for end < len(line) {
+			g, n := ansi.FirstGraphemeCluster(line[end:], ansi.GraphemeWidth)
+			if used > 0 && used+n > width {
+				rows = append(rows, line[start:end])
+				start, used = end, 0
+			}
+			end += len(g)
+			used += n
+		}
+		rows = append(rows, line[start:])
+	}
+	return rows
+}
+
 func fit(s string, width int) string {
 	if width < 1 {
 		return ""
@@ -175,14 +198,14 @@ func (m *model) messageLines(msg session.Message, w int) []string {
 		text = "[non-text message]"
 	}
 	if text != "" {
-		lines = append(lines, strings.Split(ansi.Hardwrap(text, w, true), "\n")...)
+		lines = append(lines, wrap(text, w)...)
 	}
 	for _, file := range msg.Uploads {
 		if !shown && spoilerFile(file) {
 			lines = append(lines, fit("▸ [spoiler file]", w))
 			continue
 		}
-		lines = append(lines, strings.Split(ansi.Hardwrap("▸ "+fileLabel(file), w, true), "\n")...)
+		lines = append(lines, wrap("▸ "+fileLabel(file), w)...)
 		if file.Description != "" {
 			lines = append(lines, fit("  "+oneLine(file.Description), w))
 		}
@@ -195,7 +218,7 @@ func (m *model) messageLines(msg session.Message, w int) []string {
 		for _, r := range msg.Reactions {
 			counts = append(counts, fmt.Sprintf("%s %d", oneLine(r.Emoji), len(r.Users)))
 		}
-		lines = append(lines, strings.Split(ansi.Hardwrap(strings.Join(counts, "   "), w, true), "\n")...)
+		lines = append(lines, wrap(strings.Join(counts, "   "), w)...)
 	}
 	return lines
 }
