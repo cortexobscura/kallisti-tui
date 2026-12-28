@@ -148,7 +148,7 @@ func TestTerminalSafetyAndWidth(t *testing.T) {
 		for _, state := range []mode{compose, browse, list, search} {
 			m.mode = state
 			view := m.View()
-			if !view.AltScreen || strings.ContainsAny(view.Content, "\x1b\x07\u202e") {
+			if !view.AltScreen || strings.ContainsAny(withoutCaret(view.Content), "\x1b\x07\u202e") {
 				t.Fatal("unsafe output")
 			}
 			lines := strings.Split(view.Content, "\n")

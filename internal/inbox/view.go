@@ -232,7 +232,7 @@ func (m *model) render() string {
 	if m.command == "" || m.width < 16 || m.height < 7 {
 		return screen
 	}
-	hint := m.command + "▏  Esc cancel"
+	hint := m.command + caret(" ") + "  Esc cancel"
 	if m.command == quitCommand {
 		hint = "/quit · Enter quit · Esc cancel"
 	}
@@ -284,7 +284,7 @@ func (m *model) screen() string {
 		hint = "Any key to return"
 	} else if m.mode == list || m.mode == search {
 		if m.mode == search {
-			title = "Find  " + m.query + "▏"
+			title, _ = field("Find  ", m.query, len(m.query), 0, w-1)
 			hint = "↑↓ choose   Enter open   Esc cancel"
 		}
 		rows = m.sidebar(w, body)
@@ -337,13 +337,10 @@ func (m *model) screen() string {
 				}
 			}
 			hint = "Enter send   Esc browse   Ctrl+A attach   Ctrl+J newline   Ctrl+R unreply"
-			before := strings.ReplaceAll(r.draft[:r.cursor], "\n", "↵ ")
-			after := strings.ReplaceAll(r.draft[r.cursor:], "\n", "↵ ")
-			before = ansi.TruncateLeft(before, max(0, ansi.StringWidth(before)-w+6), "…")
 			if status != "" {
 				hint = status
 			}
-			status = "> " + before + "▏" + after
+			status, r.scroll = field("> ", r.draft, r.cursor, r.scroll, w)
 		}
 		if m.readOnly(r) {
 			title = "Read-only · " + title

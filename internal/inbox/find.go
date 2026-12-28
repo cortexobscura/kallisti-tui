@@ -9,7 +9,6 @@ import (
 	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 	"github.com/cortexobscura/kallisti-tui/internal/session"
 )
 
@@ -234,8 +233,8 @@ func (f *messageFinder) layout(h int) (int, int) {
 
 func (m *model) findView(w, h int) string {
 	f := &m.find
-	q := ansi.TruncateLeft(f.query, max(0, ansi.StringWidth(f.query)-w+12), "…")
-	lines := []string{m.paint(fit("Messages  "+q+"▏", w), accent), fit(m.voice.status(), w)}
+	q, _ := field("Messages  ", f.query, len(f.query), 0, w)
+	lines := []string{m.paint(fit(q, w), accent), fit(m.voice.status(), w)}
 	if m.voice.engine != nil {
 		lines = append(lines, fit(m.voice.audioLine(w), w))
 	}

@@ -8,7 +8,6 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 	"github.com/cortexobscura/kallisti-tui/internal/session"
 )
 
@@ -20,6 +19,7 @@ type filePrompt struct {
 	status        string
 	path          string
 	cursor, index int
+	scroll        int
 	message       session.Message
 	waiting       bool
 	cancel        context.CancelFunc
@@ -260,6 +260,7 @@ func (m *model) fileFooter(w int) (string, string) {
 	} else if m.notice != "" {
 		hint = m.notice
 	}
-	before := p.path[:p.cursor]
-	return label + ansi.TruncateLeft(before, max(0, ansi.StringWidth(before)-w+12), "…") + "▏" + p.path[p.cursor:], hint
+	line, scroll := field(label, p.path, p.cursor, p.scroll, w)
+	p.scroll = scroll
+	return line, hint
 }
