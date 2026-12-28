@@ -10,7 +10,7 @@
 
 **Text and voice chat for [Kallisti](https://kallisti.chat/), right in your terminal.** Sign in with your own account, catch up on mentions, reply in a thread and keep typing while you listen to a voice room.
 
-[Quick start](#quick-start) · [Profiles](#server-profiles-and-persistent-login) · [Keys](#keyboard-inbox) · [Media](#files-and-media) · [Voice](#voice) · [Reconnect](#interrupted-chats) · [Development](#development)
+[Install](#install) · [Quick start](#quick-start) · [Profiles](#server-profiles-and-persistent-login) · [Keys](#keyboard-inbox) · [Media](#files-and-media) · [Voice](#voice) · [Reconnect](#interrupted-chats) · [Development](#development)
 
 ## What works today
 
@@ -22,7 +22,52 @@
 
 The client is in active development for [Kallisti servers](https://github.com/kallisti-chat/kallisti). It uses Kallisti’s web protocol for chat and voice and cannot connect directly to a standalone Mumble server.
 
+## Install
+
+Published versions are on the [releases page](https://github.com/cortexobscura/kallisti-tui/releases). Each archive holds one program with voice support, so you need no Go toolchain.
+
+| Your system | Archive ends in |
+| --- | --- |
+| Debian 12 or newer, Arch Linux and similar, x86-64 | `linux-x86_64-glibc.tar.gz` |
+| Alpine Linux, x86-64 | `linux-x86_64-musl.tar.gz` |
+| macOS 13 or newer, Apple Silicon | `macos-arm64.tar.gz` |
+| macOS 13 or newer, Intel | `macos-x86_64.tar.gz` |
+
+Set the version and platform, then download the archive and its checksum:
+
+```sh
+version=v0.1.0-rc.1
+platform=linux-x86_64-glibc
+name=kallisti-tui-$version-$platform
+curl -fLO "https://github.com/cortexobscura/kallisti-tui/releases/download/$version/$name.tar.gz"
+curl -fLO "https://github.com/cortexobscura/kallisti-tui/releases/download/$version/SHA256SUMS"
+grep "$name" SHA256SUMS | sha256sum -c -
+```
+
+On macOS, use `shasum -a 256 -c -` in place of `sha256sum -c -`. Continue only if the check prints `OK`:
+
+```sh
+tar -xzf "$name.tar.gz"
+"./$name/kallisti-tui" --version
+```
+
+This prints the version and commit, and whether voice found Opus. Move `kallisti-tui` to a directory in your `PATH`, such as `~/.local/bin`. The commands below then work with `kallisti-tui` in place of `./bin/kallisti-tui`.
+
+**For voice, install Opus.** The program looks for it when it runs. Everything else works without it.
+
+| System | Command |
+| --- | --- |
+| Debian | `sudo apt install libopus0 libasound2` for ALSA, or `libpulse0` in place of `libasound2` for PulseAudio or PipeWire |
+| Arch Linux | `sudo pacman -S opus alsa-lib`, or `libpulse` in place of `alsa-lib` |
+| Alpine | `sudo apk add opus alsa-lib`, or `libpulse` in place of `alsa-lib` |
+| macOS | `brew install opus` |
+
+**macOS blocks the program if you download it with a browser.** The archives are not signed with an Apple developer certificate or notarized, so macOS says it cannot verify the developer. After the checksum matches, remove the quarantine mark with `xattr -d com.apple.quarantine "./$name/kallisti-tui"`. Downloads with `curl` normally have no mark, and `xattr` then reports that there is no such attribute.
+
 ## Quick start
+
+These steps build from source. With an [installed release](#install), go straight to `kallisti-tui chat https://chat.example.org`.
+
 
 You need Git, Make, Go 1.27.5 or newer, a trusted interactive terminal and an existing password account on a Kallisti server with built-in authentication. Use your server’s HTTPS origin in place of `https://chat.example.org`.
 
@@ -94,7 +139,7 @@ Recovery never saves its replacement session. Never pass a password or recovery 
 
 ## Keyboard inbox
 
-Start with unread direct messages and mentions, followed by other unread conversations. `@N` shows the server’s mention count (every incoming DM counts), `•` marks unread activity and `~` means you have a draft. Marks sit beside the name and unread rows are highlighted, without opening anything first. `↑ N unread` and `↓ N unread` count unread conversations outside the visible part of the list. Opening a conversation leaves the server read mark alone.
+Start with unread direct messages and mentions, followed by other unread conversations. `@N` shows the server’s mention count (every incoming DM counts), `•` marks unread activity and `~` means you have a draft. Opening a conversation leaves the server read mark alone.
 
 | Where | Key | Action |
 | --- | --- | --- |
@@ -306,6 +351,13 @@ KALLISTI_REV="$(git -C "$KALLISTI_SRC" rev-parse FETCH_HEAD)" make integration
 ```
 
 To reproduce a failure, check out the TUI revision in the summary and substitute the full upstream commit SHA for the value of `KALLISTI_REV`. Fetch that commit if the clone is shallow. Run `make integration` with `KALLISTI_REV` unset for the pinned baseline. Check the first failed step and test output. A missing test or a change to upstream test helpers can break the fixture even when clients still connect.
+
+### Releases
+
+The [Release workflow](.github/workflows/release.yml) builds the archives, runs the tests on each build system, writes `SHA256SUMS`, then unpacks and starts every archive on Debian, Arch, Alpine and macOS, with and without Opus. No audio device is involved.
+
+- **Rehearse:** choose **Run workflow** in GitHub Actions, or open a pull request that changes the release workflow or its scripts. The run keeps the files in an artifact named `release` and publishes nothing.
+- **Publish:** push a tag such as `v0.1.0-rc.1` or `v0.1.0` on a commit in `main`. The workflow refuses other tag formats and commits outside `main`. A tag with `-rc.` becomes a pre-release and is never marked latest.
 
 ## Interactive browser demo
 
