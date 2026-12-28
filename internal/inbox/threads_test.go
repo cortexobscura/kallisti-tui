@@ -91,3 +91,20 @@ func TestJumpToQuotedMessage(t *testing.T) {
 		t.Fatal("quote jump changed draft or read position")
 	}
 }
+
+func TestReopenedThreadIsUnread(t *testing.T) {
+	m := fixture(t)
+	m.chat.Initial.Reads[40] = 15
+	m.receive(session.Event{Type: "follows", Follows: []int64{40}})
+	// the server sends the message before the thread it reopens.
+	live := post(20, 40, "bob")
+	live.Message.Text = "@alice hello"
+	m.receive(live)
+	m.receive(session.Event{Type: "thread", Thread: session.Thread{ID: 40, Channel: 1, Start: 11, Name: "plans"}})
+	expectMark(t, m, "↳ plans · #work", "@1")
+	if m.rooms[40].read != 15 {
+		t.Fatal("lost read mark")
+	}
+	m.receive(session.Event{Type: "thread", Thread: session.Thread{ID: 40, Channel: 1, Start: 11, Name: "plans", Replies: 2}})
+	expectMark(t, m, "↳ plans · #work", "@1")
+}

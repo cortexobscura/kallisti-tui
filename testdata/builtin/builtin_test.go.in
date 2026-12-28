@@ -446,6 +446,33 @@ func runSession(t *testing.T, lobby bool) {
 	if !slices.Contains(only.Initial.Follows, thread.ID) || len(only.Initial.Threads) != 1 || only.Initial.Threads[0].ID != thread.ID || only.Initial.Threads[0].Replies != 2 {
 		t.Fatal("thread missing after login")
 	}
+	// reopening an archived thread sends the message before the thread.
+	check(only.Request(ctx, map[string]any{"type": "archive-thread", "channel": thread.ID, "on": true}))
+	if update := event(only, "thread", "").Thread; update.ID != thread.ID || !update.Archived {
+		t.Fatal("thread not archived")
+	}
+	reopened := open(solo)
+	defer reopened.Close()
+	if !slices.Contains(reopened.Initial.Follows, thread.ID) || len(reopened.Initial.Threads) != 0 {
+		t.Fatal("archived thread in initial list or not followed")
+	}
+	check(bob.Send(ctx, thread.ID, 0, "back again", "reopen"))
+	event(bob, "message", "reopen")
+	for posted := false; ; {
+		e, err := reopened.Next(ctx)
+		check(err)
+		if e.Type == "message" && e.Message.Channel == thread.ID {
+			posted = true
+		}
+		if e.Type == "thread" && e.Thread.ID == thread.ID {
+			if !posted || e.Thread.Archived {
+				t.Fatal("wrong order for a reopened thread")
+			}
+			break
+		}
+	}
+	check(reopened.Close())
+	wait(func() bool { return !b.srv.MayRead(reopened.ID(), 0) })
 	want := general
 	if lobby {
 		want = 0
