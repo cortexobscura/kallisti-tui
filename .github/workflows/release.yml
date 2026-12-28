@@ -191,10 +191,11 @@ jobs:
     steps: *start
 
   # everything publish does except creating the release, on the newest real tag.
+  # it uses a stand-in archive, so it runs even when a build gets no runner.
   rehearse-publish:
     name: rehearse publish
     if: github.event_name != 'push'
-    needs: bundle
+    needs: check
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     env:
@@ -206,13 +207,12 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.ref }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: release
-          path: release
       - name: Accept the tag on its own commit and refuse it on another
         shell: bash
         run: |
+          mkdir release
+          echo stand-in >release/archive.tar.gz
+          (cd release && sha256sum archive.tar.gz >SHA256SUMS)
           tag=$(git for-each-ref --sort=-creatordate --count=1 --format='%(refname:strip=2)' 'refs/tags/v*')
           commit=$(git rev-parse --verify "refs/tags/$tag^{commit}")
           sh .github/scripts/release-check-tag.sh "$tag"
