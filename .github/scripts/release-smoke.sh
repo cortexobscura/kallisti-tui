@@ -23,7 +23,8 @@ tar -C "$work" -xzf "$dir/$archive"
 name=${archive%.tar.gz}
 
 # the project's own license, and the notices of what is compiled in.
-cmp LICENSE "$work/$name/LICENSE"
+# archlinux:base has no cmp.
+[ "$(cat LICENSE)" = "$(cat "$work/$name/LICENSE")" ] || { echo "LICENSE is missing or differs" >&2 && exit 1; }
 set -- go github.com/gen2brain/malgo github.com/ebitengine/purego github.com/zalando/go-keyring
 case $platform in
 macos-*) set -- "$@" github.com/zalando/go-keyring/internal/shellescape ;;
