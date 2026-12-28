@@ -2,6 +2,7 @@ package inbox
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -130,9 +131,45 @@ func TestUnreadOutsideVisibleListIsAnnounced(t *testing.T) {
 	if !strings.Contains(strings.Join(lines, ""), "› #room35") {
 		t.Fatal("open conversation hidden")
 	}
+	// a hint counts the row it covers.
+	m.active = m.rooms[15]
+	lines = side()
+	if !strings.Contains(lines[0], "↑ 10 unread") || !strings.Contains(lines[9], "↓ 2 unread") {
+		t.Fatalf("wrong counts around the middle: %q", lines)
+	}
+	m.active = m.rooms[35]
 	for h := 1; h <= 10; h++ {
 		if !strings.Contains(strings.Join(m.sidebar(22, h), ""), "› #room35") {
 			t.Fatalf("open conversation hidden at height %d", h)
 		}
 	}
+}
+
+func TestLongNamesKeepTheirMark(t *testing.T) {
+	for _, name := range []string{"announcements-and-rules-for-everyone", "1️⃣-welcome-and-rules-for-all", "1️⃣2️⃣3️⃣4️⃣5️⃣6️⃣7️⃣8️⃣9️⃣1️⃣2️⃣3️⃣4️⃣5️⃣6️⃣7️⃣8️⃣9️⃣", "長い名前のチャンネル長い名前のチャンネル"} {
+		m := fixture(t)
+		r := m.rooms[1]
+		r.name = "#" + name
+		for _, mentions := range []int{0, 35} {
+			r.mentions = mentions
+			mark := " •"
+			if mentions > 0 {
+				mark = " @35"
+			}
+			for w := 8; w <= 60; w++ {
+				for _, line := range m.sidebar(w, 3) {
+					if got := ansi.StringWidth(line); got != w {
+						t.Fatalf("width %d, expected %d: %q", got, w, line)
+					}
+				}
+				if line := m.sidebar(w, 3)[m.position(r)]; !strings.HasSuffix(strings.TrimRight(line, " "), mark) {
+					t.Fatalf("lost mark at width %d: %q", w, line)
+				}
+			}
+		}
+	}
+}
+
+func (m *model) position(r *room) int {
+	return slices.IndexFunc(m.entries(), func(e entry) bool { return e.room == r })
 }
