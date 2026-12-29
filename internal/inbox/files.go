@@ -136,6 +136,8 @@ func (m *model) fileKey(key, text string) tea.Cmd {
 			p.path = p.matches[p.index]
 			p.cursor = len(p.path)
 			if strings.HasSuffix(p.path, "/") {
+				// the pick is used up. its row is never part of its own listing.
+				p.moved = false
 				return p.suggest(m.ctx)
 			}
 			p.stopSearch()
