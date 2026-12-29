@@ -331,6 +331,7 @@ func (m *model) receive(e session.Event) tea.Cmd {
 					m.recount(r)
 				}
 			}
+			r.offset = 0
 			r.selected = max(0, len(r.messages)-1)
 			for i, msg := range r.messages {
 				if msg.ID > r.read {
