@@ -799,3 +799,22 @@ func TestSearchJumpPastUnseenMessages(t *testing.T) {
 	}
 	expectPress(t, m, "down", "", 60)
 }
+
+func TestKeyBeforeAnAnswerDoesNotPassTheGap(t *testing.T) {
+	m := unreadRoom(t)
+	key(m, "esc")
+	expectPress(t, m, "down", "", 0)
+	key(m, "i")
+	answer(t, m, 61)
+	expectPress(t, m, "a", "a", 0)
+}
+
+func TestOwnMessagesLeaveNoGap(t *testing.T) {
+	m := opened(t)
+	m.render()
+	for id := int64(13); id <= 40; id++ {
+		m.receive(post(id, 1, "alice"))
+	}
+	answer(t, m, 41)
+	expectPress(t, m, "a", "a", 41)
+}
