@@ -298,7 +298,7 @@ func (m *model) timeline(w, h int) []string {
 		if thread := m.starts[msg.ID]; thread != nil {
 			msg.Thread = thread.thread
 		}
-		if msg.ID > r.read && (i == 0 || r.messages[i-1].ID <= r.read) {
+		if msg.ID > r.line && (i == 0 || r.messages[i-1].ID <= r.line) {
 			lines = append(lines, m.paint(fit("  ── Unread ", w), accent))
 		}
 		if i == r.selected {
@@ -333,6 +333,9 @@ func (m *model) timeline(w, h int) []string {
 			top = start + min(r.offset, end-start-h)
 		}
 	}
+	if last := len(r.messages) - 1; r.loaded && last < r.selected+h && len(lines) <= top+h {
+		m.seen = r.messages[last].ID
+	}
 	return lines[top:min(len(lines), top+h)]
 }
 
@@ -366,6 +369,7 @@ func (m *model) contentHeight(h int) int {
 
 func (m *model) screen() string {
 	w, h := m.width, m.height
+	m.seen = 0
 	if w < 16 || h < 7 {
 		if m.voice.recorded() {
 			return fit(m.voice.status(), w)
@@ -515,9 +519,11 @@ func (m *model) screen() string {
 		}
 		if picks := m.pickerLines(w-side, body); len(picks) > 0 {
 			rows = picks
+			m.seen = 0
 		}
 		if m.file != nil && m.file.viewer != nil {
 			side = 0
+			m.seen = 0
 			title, rows, status, hint = m.viewerView(w, body)
 			prefix, name = " ", title
 		}

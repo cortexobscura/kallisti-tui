@@ -103,7 +103,11 @@ func (m *model) key(key, text string) tea.Cmd {
 		return nil
 	}
 	if m.mode == compose {
-		return m.edit(key, text)
+		var mark tea.Cmd
+		if typing(key, text) {
+			mark = m.markSeen()
+		}
+		return tea.Batch(m.edit(key, text), mark)
 	}
 	if key == "esc" {
 		m.query = ""
@@ -130,6 +134,11 @@ func (m *model) key(key, text string) tea.Cmd {
 			m.notice = "Blocked locally · b to unblock"
 			return nil
 		}
+	}
+	var mark tea.Cmd
+	switch key {
+	case "j", "down", "k", "up", "pgdown", "pgup", "home", "end":
+		mark = m.markSeen()
 	}
 	switch key {
 	case "b":
@@ -197,7 +206,7 @@ func (m *model) key(key, text string) tea.Cmd {
 		if r.selected > 0 {
 			r.selected--
 		} else {
-			return m.older(r)
+			return tea.Batch(m.older(r), mark)
 		}
 	case "pgdown":
 		r.offset += max(1, m.contentHeight(m.height)-8)
@@ -221,12 +230,9 @@ func (m *model) key(key, text string) tea.Cmd {
 		}
 		m.mode = compose
 	case "m":
-		id := r.current().ID
-		if id > r.read {
-			return m.write(func(c *session.Chat, ctx context.Context) error { return c.MarkRead(ctx, r.id, id) })
-		}
+		return m.markRead(r, r.current().ID)
 	}
-	return nil
+	return mark
 }
 
 func (m *model) choose(key, text string) tea.Cmd {
