@@ -747,3 +747,33 @@ func TestTallMessageShownOverSeveralFrames(t *testing.T) {
 		}
 	}
 }
+
+func TestMarkedUnreadElsewhereForgetsWhatWasShown(t *testing.T) {
+	m := fixture(t)
+	echo(m, 1, 60)
+	key(m, "enter")
+	m.open(m.rooms[1], compose)
+	var batch []session.Message
+	for id := int64(1); id <= 60; id++ {
+		batch = append(batch, session.Message{ID: id, Channel: 1, Author: "bob", Text: "line"})
+	}
+	m.receive(session.Event{Type: "history", Channel: 1, Messages: batch})
+	m.render()
+	back := session.Event{Type: "read", Channel: 1, ReadID: 10, Back: true}
+	m.receive(back)
+	expectPress(t, m, "a", "a", 0)
+	key(m, "esc")
+	key(m, "end")
+	expectPress(t, m, "end", "", 60)
+	m.render()
+	echo(m, 1, 60)
+	m.receive(back)
+	expectPress(t, m, "k", "", 0)
+
+	// messages that are still in view count again.
+	m = opened(t)
+	expectPress(t, m, "a", "a", 12)
+	echo(m, 1, 12)
+	m.receive(back)
+	expectPress(t, m, "a", "a", 12)
+}
