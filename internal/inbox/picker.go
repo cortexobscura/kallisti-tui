@@ -117,8 +117,9 @@ func fileRank(name, query string) int {
 	return -1
 }
 
-// read in batches so a large directory cannot allocate an unbounded listing.
-// list just one level until the user types a filename fragment.
+// searchFiles lists the matching entries of the directory named by the typed
+// path, never of its subdirectories. it reads in batches so that a new edit can
+// stop a long listing.
 func searchFiles(ctx context.Context, input string) fileMatches {
 	prefix, fragment := filepath.Split(input)
 	dir, err := expandPath(prefix)
@@ -133,64 +134,49 @@ func searchFiles(ctx context.Context, input string) fileMatches {
 		return fileMatches{status: unreadable}
 	}
 	defer func() { _ = root.Close() }()
+	d, err := root.Open(".")
+	if err != nil {
+		return fileMatches{status: unreadable}
+	}
+	defer func() { _ = d.Close() }()
 	query := strings.ToLower(fragment)
-	recursive := query != "" && filepath.Clean(dir) != "/"
 	var ranked [4][]string
-	queue := []string{"."}
-	remaining := 20000
-	for len(queue) > 0 && remaining > 0 {
+	for {
 		if ctx.Err() != nil {
 			return fileMatches{}
 		}
-		rel := queue[0]
-		queue = queue[1:]
-		d, err := root.Open(rel)
+		entries, err := d.ReadDir(128)
+		for _, e := range entries {
+			name := e.Name()
+			if e.Type()&os.ModeSymlink != 0 || (!e.IsDir() && !e.Type().IsRegular()) || strings.HasPrefix(name, ".") || !utf8.ValidString(name) || oneLine(name) != name {
+				continue
+			}
+			rank := fileRank(name, query)
+			if e.IsDir() {
+				name += "/"
+			} else if name == fragment {
+				rank = 0
+			}
+			if rank >= 0 && len(prefix)+len(name) <= 2000 {
+				ranked[rank] = append(ranked[rank], prefix+name)
+			}
+		}
 		if err != nil {
-			continue
+			break
 		}
-		for remaining > 0 && ctx.Err() == nil {
-			entries, readErr := d.ReadDir(min(128, remaining))
-			remaining -= len(entries)
-			for _, e := range entries {
-				name := e.Name()
-				if e.Type()&os.ModeSymlink != 0 || (!e.IsDir() && !e.Type().IsRegular()) || strings.HasPrefix(name, ".") || !utf8.ValidString(name) || oneLine(name) != name {
-					continue
-				}
-				child := filepath.Join(rel, name)
-				if e.IsDir() {
-					if recursive && len(child) < 2000 {
-						queue = append(queue, child)
-					}
-					child += "/"
-				}
-				rank := fileRank(name, query)
-				if prefix+child == input {
-					rank = 0
-				}
-				if rank >= 0 && len(prefix)+len(child) <= 2000 {
-					ranked[rank] = append(ranked[rank], prefix+child)
-				}
-			}
-			if readErr != nil || len(entries) == 0 {
-				break
-			}
-		}
-		_ = d.Close()
 	}
 	result := fileMatches{exact: len(ranked[0]) > 0}
 	for _, bucket := range ranked {
 		slices.Sort(bucket)
 		result.paths = append(result.paths, bucket...)
 	}
-	// the listing omits hidden files, links and anything past the limit. a name
-	// listed in another letter case is not exact, even if the volume accepts it.
+	// the listing omits hidden files and links. a name listed in another letter
+	// case is not exact, even if the volume accepts it.
 	if !result.exact && fragment != "" {
 		info, err := root.Lstat(fragment)
 		result.exact = err == nil && !info.IsDir() && !slices.ContainsFunc(result.paths, func(path string) bool { return strings.EqualFold(path, input) })
 	}
-	if remaining == 0 {
-		result.status = "Search limited · narrow directory"
-	} else if len(result.paths) == 0 {
+	if len(result.paths) == 0 {
 		result.status = "No visible matches"
 	}
 	return result
