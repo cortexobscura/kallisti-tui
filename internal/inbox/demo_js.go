@@ -168,6 +168,10 @@ func (d *Demo) Frame(data string, cols, rows int, action string) string {
 		d.input(data)
 	}
 	m := d.m
+	// no server confirms read marks here.
+	if r := m.active; r != nil && r.readAttempt != nil {
+		m.receive(session.Event{Type: "read", Channel: r.id, ReadID: r.readAttempt.id})
+	}
 	m.Update(tea.WindowSizeMsg{Width: min(max(cols, 16), 240), Height: min(max(rows, 7), 100)})
 	lines := strings.Split(m.View().Content, "\n")
 	status := "Voice · simulated"
