@@ -1,8 +1,10 @@
 package inbox
 
 import (
+	"context"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/cortexobscura/kallisti-tui/internal/session"
@@ -19,17 +21,52 @@ func press(t *testing.T, m *model, k, text string) int64 {
 		return 0
 	}
 	before, read := r.readAttempt, r.read
-	cmd := m.key(k, text)
+	m.ctx = context.Background() // the fake clock cannot wait for the test context.
+	complete := true
+	synctest.Test(t, func(*testing.T) {
+		cmd := m.key(k, text)
+		if r.readAttempt != before {
+			complete = sent(cmd, r.readAttempt)
+		}
+	})
 	if r.read != read {
 		t.Fatal("local mark moved before the echo")
+	}
+	if !complete {
+		t.Fatal("mark recorded but not sent")
 	}
 	if r.readAttempt == before {
 		return 0
 	}
-	if cmd == nil {
-		t.Fatal("mark recorded but not sent")
-	}
 	return r.readAttempt.id
+}
+
+// sent runs a command and reports if it writes and starts the deadline of the
+// mark. the fixture has no socket, so a write panics.
+func sent(cmd tea.Cmd, attempt *readTimeout) bool {
+	writes, deadlines := 0, 0
+	var run func(tea.Cmd)
+	run = func(cmd tea.Cmd) {
+		defer func() {
+			if recover() != nil {
+				writes++
+			}
+		}()
+		switch v := cmd().(type) {
+		case tea.BatchMsg:
+			for _, c := range v {
+				run(c)
+			}
+		case *readTimeout:
+			if v == attempt {
+				deadlines++
+			}
+		}
+	}
+	if cmd != nil {
+		run(cmd)
+	}
+	return writes > 0 && deadlines == 1
 }
 
 func expectPress(t *testing.T, m *model, k, text string, want int64) {
