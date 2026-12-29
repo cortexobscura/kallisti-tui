@@ -29,6 +29,7 @@ type room struct {
 	read, latest          int64
 	line                  int64 // the unread line stays after this message while the chat is open.
 	readAttempt           *readTimeout
+	shown                 int64 // unread messages were on screen without a gap through this one.
 	mentions              int
 	messages              []session.Message
 	selected, offset      int
@@ -69,6 +70,7 @@ type model struct {
 	saveBlock            func(string, bool) (map[string]bool, error)
 	revealed             int64
 	seen                 int64 // the newest message, if the last frame showed its end.
+	moved                bool  // the last key may bring the newest message into view.
 	roles                session.Roles
 	restrictions         []session.Restriction
 	file                 *filePrompt
