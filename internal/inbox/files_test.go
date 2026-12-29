@@ -24,7 +24,8 @@ func TestFileDraft(t *testing.T) {
 	for _, name := range []string{"one", "two"} {
 		key(m, "ctrl+a")
 		typeKeys(m, "/tmp/"+name)
-		if m.file.path != "/tmp/"+name || key(m, "enter") == nil || !m.file.waiting {
+		key(m, "enter")
+		if _, cmd := m.Update(fileMatches{search: m.file.search, exact: true}); m.file.path != "/tmp/"+name || cmd == nil || !m.file.waiting {
 			t.Fatal(m.file)
 		}
 		if m.receive(session.Event{Type: "upload-token", Token: "secret"}) == nil {

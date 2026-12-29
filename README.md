@@ -194,7 +194,7 @@ The TUI saves blocked names in a private file under its configuration directory 
 
 ### Files and media
 
-1. Press **Ctrl+A** in the composer. Type a directory and part of a filename. For example, `~/Downloads/fun` can find `~/Downloads/trips/Fun day.jpg`. Use **↑/↓** to highlight a match and **Tab** to fill in its path or enter a directory. Press **Enter** on the completed path to upload to the server. You can also paste an exact path and press **Enter**.
+1. Press **Ctrl+A** in the composer. Type a directory and part of a filename. For example, `~/Downloads/fun` can find `~/Downloads/trips/Fun day.jpg`. Use **↑/↓** to highlight a match and **Tab** to fill in its path or enter a directory. Press **Enter** on the completed path to upload to the server. You can also paste an exact path and press **Enter**. If a search is still running, **Enter** waits for it and uploads only when a file has exactly that path. Otherwise the list stays open for you to choose. Editing the path, moving in the list or pressing **Esc** cancels the waiting **Enter**.
 2. Repeat to attach more files up to the server limit. **Ctrl+X** removes the most recent attachment from the draft. Removing it does not retract the uploaded bytes. The server manages unused uploads.
 3. Add optional text and press **Enter** to send. Documents, pictures, video and audio use the same uploader in channels, DMs and threads.
 4. Press **Esc** to browse history, select a message and press **o**. Use the arrow keys to choose an attachment. Only **Enter** starts a preview or playback. **Esc** stops it and returns to history with your draft intact.

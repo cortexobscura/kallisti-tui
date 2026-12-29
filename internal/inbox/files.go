@@ -17,6 +17,10 @@ type filePrompt struct {
 	search        *fileSearch
 	matches       []string
 	status        string
+	listed        string // directory part the matches were found under
+	exact         bool
+	moved         bool // the user chose the selected row
+	submit        bool // enter is waiting for the search
 	path          string
 	cursor, index int
 	scroll        int
@@ -113,6 +117,7 @@ func (m *model) fileKey(key, text string) tea.Cmd {
 			} else {
 				p.index = (p.index + 1) % n
 			}
+			p.moved, p.submit = true, false
 		} else if n := len(p.message.Uploads); n > 1 {
 			step := 1
 			if key == "up" {
@@ -123,7 +128,17 @@ func (m *model) fileKey(key, text string) tea.Cmd {
 			p.path, p.cursor = "", 0
 		}
 	case "tab", "enter":
-		if len(p.matches) > 0 && (key == "tab" || p.path != p.matches[p.index]) {
+		if p.search != nil {
+			if key == "enter" {
+				if strings.TrimSpace(p.path) == "" {
+					m.notice = "Enter a file path"
+				} else {
+					p.submit = true
+				}
+			}
+			return nil
+		}
+		if len(p.matches) > 0 && (key == "tab" || !p.ready()) {
 			p.path = p.matches[p.index]
 			p.cursor = len(p.path)
 			if strings.HasSuffix(p.path, "/") {
@@ -143,15 +158,11 @@ func (m *model) fileKey(key, text string) tea.Cmd {
 		if len(p.message.Uploads) > 0 {
 			return m.transfer("")
 		}
-		if m.readOnly(m.active) {
-			m.notice = "Read-only channel"
-			return nil
-		}
-		p.stopSearch()
-		p.waiting = true
-		p.status = ""
-		return tea.Batch(m.write((*session.Chat).RequestUpload), tea.Tick(10*time.Second, func(time.Time) tea.Msg { return tokenTimeout{p} }))
+		return m.requestUpload()
 	default:
+		if text != "" {
+			p.submit = false
+		}
 		if clean(text) != text || strings.Contains(text, "\n") || key == "ctrl+j" || key == "alt+enter" {
 			m.notice = "Enter one plain path"
 			return nil
@@ -166,6 +177,32 @@ func (m *model) fileKey(key, text string) tea.Cmd {
 		if changed && len(p.message.Uploads) == 0 {
 			return p.suggest(m.ctx)
 		}
+	}
+	return nil
+}
+
+func (m *model) requestUpload() tea.Cmd {
+	if m.readOnly(m.active) {
+		m.notice = "Read-only channel"
+		return nil
+	}
+	p := m.file
+	p.stopSearch()
+	p.waiting = true
+	return tea.Batch(m.write((*session.Chat).RequestUpload), tea.Tick(10*time.Second, func(time.Time) tea.Msg { return tokenTimeout{p} }))
+}
+
+// fileFound shows the results and settles an enter pressed before they came.
+func (m *model) fileFound(v fileMatches) tea.Cmd {
+	p := m.file
+	if p == nil || p.search == nil || p.search != v.search {
+		return nil
+	}
+	submit := p.submit
+	p.submit = false
+	p.showMatches(v)
+	if submit && v.exact {
+		return m.requestUpload()
 	}
 	return nil
 }
@@ -245,7 +282,7 @@ func (m *model) fileFooter(w int) (string, string) {
 	}
 	if len(p.matches) > 0 {
 		action := "Tab or Enter select"
-		if p.path == p.matches[p.index] {
+		if p.ready() {
 			action = "Enter upload"
 		}
 		hint = fmt.Sprintf("↑↓ %d/%d · %s · Esc cancel", p.index+1, len(p.matches), action)
@@ -253,7 +290,9 @@ func (m *model) fileFooter(w int) (string, string) {
 			hint += " · " + p.status
 		}
 	}
-	if p.waiting && p.status != "" {
+	if p.submit {
+		hint = "Waiting for results · Esc cancel"
+	} else if p.waiting && p.status != "" {
 		hint = p.status
 	} else if p.waiting || p.cancel != nil {
 		hint = "Transferring… · Esc cancel"

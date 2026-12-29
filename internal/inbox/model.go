@@ -444,10 +444,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.file.viewer = &mediaViewer{picture: v.picture, text: v.text, status: v.status}
 		}
 	case fileMatches:
-		if p := m.file; p != nil && p.search != nil && p.search == v.search {
-			p.search = nil
-			p.matches, p.status = v.paths, v.status
-		}
+		return m, m.fileFound(v)
 	case fileResult:
 		m.finishFile(v)
 	case slowTick:
