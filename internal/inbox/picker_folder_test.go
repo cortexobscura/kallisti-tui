@@ -79,17 +79,46 @@ func TestPickerTabGoesOneLevelDeeper(t *testing.T) {
 }
 
 func TestPickerListsLargeFolder(t *testing.T) {
+	// more than the 20,000 entries a search once stopped at.
+	const count = 20100
+	dir := t.TempDir() + "/"
+	for i := range count {
+		f, err := os.Create(fmt.Sprintf("%sitem-%05d", dir, i))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := f.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := searchFiles(context.Background(), dir+"item")
+	if len(got.paths) != count || got.status != "" {
+		t.Fatal(len(got.paths), got.status)
+	}
+}
+
+// cancelDuringRead reports a cancelled search from the third check on, when the
+// listing is already being read.
+type cancelDuringRead struct {
+	context.Context
+	checks int
+}
+
+func (c *cancelDuringRead) Err() error {
+	if c.checks++; c.checks > 2 {
+		return context.Canceled
+	}
+	return nil
+}
+
+func TestCancelStopsListing(t *testing.T) {
 	var names []string
-	for i := range 300 {
+	for i := range 600 {
 		names = append(names, fmt.Sprintf("item-%03d", i))
 	}
 	_, dir := pickerFixture(t, names...)
-	if got := searchFiles(context.Background(), dir+"item"); len(got.paths) != 300 || got.status != "" {
-		t.Fatal(len(got.paths), got.status)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	if got := searchFiles(ctx, dir); got.paths != nil {
-		t.Fatal("cancelled listing returned results")
+	ctx := &cancelDuringRead{Context: context.Background()}
+	if got := searchFiles(ctx, dir); got.paths != nil || ctx.checks != 3 {
+		t.Fatalf("listing went on: %d paths after %d checks", len(got.paths), ctx.checks)
 	}
 }
