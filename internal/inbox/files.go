@@ -129,13 +129,7 @@ func (m *model) fileKey(key, text string) tea.Cmd {
 		}
 	case "tab", "enter":
 		if p.search != nil {
-			if key == "enter" {
-				if strings.TrimSpace(p.path) == "" {
-					m.notice = "Enter a file path"
-				} else {
-					p.submit = true
-				}
-			}
+			p.submit = p.submit || key == "enter"
 			return nil
 		}
 		if len(p.matches) > 0 && (key == "tab" || !p.ready()) {
@@ -158,7 +152,18 @@ func (m *model) fileKey(key, text string) tea.Cmd {
 		if len(p.message.Uploads) > 0 {
 			return m.transfer("")
 		}
-		return m.requestUpload()
+		// a search that found nothing leaves its status. there is nothing to upload.
+		if p.status != "" && !p.exact && len(p.matches) == 0 {
+			m.notice = "No file at this path"
+			return nil
+		}
+		if m.readOnly(m.active) {
+			m.notice = "Read-only channel"
+			return nil
+		}
+		p.stopSearch()
+		p.waiting = true
+		return tea.Batch(m.write((*session.Chat).RequestUpload), tea.Tick(10*time.Second, func(time.Time) tea.Msg { return tokenTimeout{p} }))
 	default:
 		if text != "" {
 			p.submit = false
@@ -181,18 +186,8 @@ func (m *model) fileKey(key, text string) tea.Cmd {
 	return nil
 }
 
-func (m *model) requestUpload() tea.Cmd {
-	if m.readOnly(m.active) {
-		m.notice = "Read-only channel"
-		return nil
-	}
-	p := m.file
-	p.stopSearch()
-	p.waiting = true
-	return tea.Batch(m.write((*session.Chat).RequestUpload), tea.Tick(10*time.Second, func(time.Time) tea.Msg { return tokenTimeout{p} }))
-}
-
-// fileFound shows the results and settles an enter pressed before they came.
+// fileFound shows the results. an enter pressed before they came then acts as if
+// it was pressed now.
 func (m *model) fileFound(v fileMatches) tea.Cmd {
 	p := m.file
 	if p == nil || p.search == nil || p.search != v.search {
@@ -201,8 +196,8 @@ func (m *model) fileFound(v fileMatches) tea.Cmd {
 	submit := p.submit
 	p.submit = false
 	p.showMatches(v)
-	if submit && v.exact {
-		return m.requestUpload()
+	if submit {
+		return m.fileKey("enter", "")
 	}
 	return nil
 }

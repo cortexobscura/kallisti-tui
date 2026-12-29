@@ -39,56 +39,77 @@ func selected(m *model) string {
 	return filepath.Base(m.file.matches[m.file.index])
 }
 
-func TestEnterWaitsForSearch(t *testing.T) {
+// an early enter waits for the results and then does what a late one does.
+func TestEarlyAndLateEnterAgree(t *testing.T) {
 	for _, c := range []struct {
-		name, typed string
+		name, first string
+		moves       int
+		typed       string
 		files       []string
+		path        string
 		uploads     bool
 	}{
-		{"exact beside longer names", "plan", []string{"plan", "plan.txt"}, true},
-		{"only longer names", "plan", []string{"plan.txt", "plan-old.txt"}, false},
-		{"other letter case", "plan", []string{"Plan"}, false},
-		{"directory", "plan", []string{"plan/inner.txt"}, false},
-		{"nothing there", "plan", []string{"other.txt"}, false},
-		{"hidden file", ".plan", []string{".plan"}, true},
-		{"hidden file beside a match", ".plan", []string{".plan", "my.plan"}, true},
+		{"exact beside longer names", "", 0, "plan", []string{"plan", "plan.txt"}, "plan", true},
+		{"chosen row beats exact path", "pla", 1, "n", []string{"plan", "plan.txt"}, "plan.txt", false},
+		{"chosen row is the exact path", "pla", 2, "n", []string{"plan", "plan.txt"}, "plan", true},
+		{"chosen row no longer matches", "p", 2, "lan", []string{"plan", "plan.txt", "pot"}, "plan", true},
+		{"chosen folder", "pla", 1, "n", []string{"plan", "planned/inner.txt"}, "planned/", false},
+		{"only longer names", "", 0, "plan", []string{"plan.txt", "plan-old.txt"}, "plan-old.txt", false},
+		{"other letter case", "", 0, "plan", []string{"Plan"}, "Plan", false},
+		{"folder", "", 0, "plan", []string{"plan/inner.txt"}, "plan/", false},
+		{"nothing there", "", 0, "plan", []string{"other.txt"}, "plan", false},
+		{"nothing typed", "", 0, "", []string{"other.txt"}, "other.txt", false},
+		{"hidden file", "", 0, ".plan", []string{".plan"}, ".plan", true},
+		{"hidden file beside a match", "", 0, ".plan", []string{".plan", "my.plan"}, ".plan", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			m, dir := pickerFixture(t, c.files...)
-			search := m.key("", dir+c.typed)
-			if key(m, "enter") != nil || m.file.waiting {
-				t.Fatal("enter did not wait for the results")
+			t.Parallel()
+			var frames [2]string
+			for i, early := range []bool{true, false} {
+				m, dir := pickerFixture(t, c.files...)
+				settle(m, m.key("", dir+c.first))
+				for range c.moves {
+					key(m, "down")
+				}
+				search := m.file.suggest(m.ctx)
+				if c.typed != "" {
+					search = m.key("", c.typed)
+				}
+				var cmd tea.Cmd
+				if early {
+					if key(m, "enter") != nil || m.file.waiting || m.file.path != dir+c.first+c.typed {
+						t.Fatal("enter did not wait for the results")
+					}
+					if !strings.Contains(m.render(), "Waiting for results") {
+						t.Fatal("no sign of the waiting enter")
+					}
+					cmd = settle(m, search)
+				} else {
+					settle(m, search)
+					cmd = key(m, "enter")
+				}
+				if m.file.waiting != c.uploads || m.file.path != dir+c.path || m.file.submit {
+					t.Fatalf("early %v: uploads %v, path %q", early, m.file.waiting, strings.TrimPrefix(m.file.path, dir))
+				}
+				if folder := strings.HasSuffix(c.path, "/"); (cmd != nil) != (c.uploads || folder) {
+					t.Fatalf("early %v: unexpected command", early)
+				}
+				frames[i] = strings.ReplaceAll(m.render(), dir, "")
+				key(m, "esc")
 			}
-			if !strings.Contains(m.render(), "Waiting for results") {
-				t.Fatal("no sign of the waiting enter")
-			}
-			cmd := settle(m, search)
-			if (cmd != nil) != c.uploads || m.file.waiting != c.uploads {
-				t.Fatalf("upload started: %v", m.file.waiting)
-			}
-			if m.file.path != dir+c.typed || m.file.submit {
-				t.Fatal("typed path changed or enter still waiting")
+			if len(c.files) > 0 && c.path == "plan" && !c.uploads && !strings.Contains(frames[0], "No file at this path") {
+				t.Fatal("missing file not reported")
 			}
 		})
-	}
-}
-
-func TestEnterWithoutExactMatchKeepsList(t *testing.T) {
-	m, dir := pickerFixture(t, "plan.txt", "plan-old.txt")
-	search := m.key("", dir+"plan")
-	key(m, "enter")
-	settle(m, search)
-	if len(m.file.matches) != 2 || !strings.Contains(m.render(), "› plan-old.txt") {
-		t.Fatal("list missing after enter")
-	}
-	if key(m, "enter") != nil || m.file.waiting || m.file.path != dir+"plan-old.txt" {
-		t.Fatal("second enter should fill in the row")
 	}
 }
 
 func TestWaitingEnterIsDropped(t *testing.T) {
 	m, dir := pickerFixture(t, "plan", "plan.txt")
 	old := m.key("", dir+"pla")
+	if key(m, "tab"); m.file.submit {
+		t.Fatal("tab waited like enter")
+	}
 	key(m, "enter")
 	search := m.key("n", "n")
 	if old() != nil {
@@ -148,9 +169,6 @@ func TestPickerHoldsRowsWhileSearching(t *testing.T) {
 	}
 	if key(m, "tab") != nil || m.file.path != dir+"long/" || m.file.search == nil {
 		t.Fatal("tab accepted an outdated row")
-	}
-	if key(m, "enter") != nil || m.file.path != dir+"long/" {
-		t.Fatal("enter accepted an outdated row")
 	}
 	settle(m, search)
 	if s := m.render(); !strings.Contains(s, "› a.txt") || strings.Contains(s, "› long/") {
