@@ -484,6 +484,7 @@ func (m *model) screen() string {
 		if len(r.files) > 0 {
 			timelineHeight--
 		}
+		shown, part, covered := r.shown, r.partial, false
 		if r.thread != nil && timelineHeight > 1 {
 			context := "Original message deleted"
 			if q := r.thread.Quote; q != nil && q.Author != "" {
@@ -522,13 +523,17 @@ func (m *model) screen() string {
 		}
 		if picks := m.pickerLines(w-side, body); len(picks) > 0 {
 			rows = picks
-			m.seen = 0
+			covered = true
 		}
 		if m.file != nil && m.file.viewer != nil {
 			side = 0
-			m.seen = 0
+			covered = true
 			title, rows, status, hint = m.viewerView(w, body)
 			prefix, name = " ", title
+		}
+		if covered {
+			// the timeline was laid out but never drawn.
+			m.seen, r.shown, r.partial = 0, shown, part
 		}
 		if side == 0 {
 			away = m.elsewhere()
