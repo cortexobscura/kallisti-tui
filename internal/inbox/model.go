@@ -29,7 +29,8 @@ type room struct {
 	read, latest          int64
 	line                  int64 // the unread line stays after this message while the chat is open.
 	readAttempt           *readTimeout
-	shown                 int64 // unread messages were on screen without a gap through this one.
+	shown                 int64   // unread messages were on screen without a gap through this one.
+	missed                []int64 // messages that arrived while no history was loaded or requested.
 	mentions              int
 	messages              []session.Message
 	selected, offset      int
@@ -318,9 +319,17 @@ func (m *model) receive(e session.Event) tea.Cmd {
 			if len(r.messages) > 0 {
 				newest = r.messages[len(r.messages)-1].ID
 			}
-			if newest < r.latest {
-				r.latest = newest
-				m.recount(r)
+			// a page from an expired request can predate messages that still exist.
+			late := int64(0)
+			for _, id := range r.missed {
+				late = max(late, id)
+			}
+			r.missed = nil
+			if max(newest, late) < r.latest {
+				r.latest = max(newest, late)
+				if late <= newest {
+					m.recount(r)
+				}
 			}
 			r.selected = max(0, len(r.messages)-1)
 			for i, msg := range r.messages {
@@ -328,6 +337,9 @@ func (m *model) receive(e session.Event) tea.Cmd {
 					r.selected = i
 					break
 				}
+			}
+			if late > newest {
+				return m.loadHistory(r, 0)
 			}
 		}
 	case "read":
@@ -373,6 +385,8 @@ func (m *model) receive(e session.Event) tea.Cmd {
 			} else {
 				r.merge([]session.Message{msg})
 			}
+		} else {
+			r.missed = append(r.missed, msg.ID)
 		}
 		if e.Nonce != "" && e.Nonce == r.pending {
 			r.uncertain = false
@@ -421,6 +435,7 @@ func (m *model) receive(e session.Event) tea.Cmd {
 				}
 			}
 		}
+		r.missed = slices.DeleteFunc(r.missed, func(id int64) bool { return ids[id] })
 		anchor := r.current().ID
 		r.messages = slices.DeleteFunc(r.messages, func(msg session.Message) bool { return ids[msg.ID] })
 		r.selected = min(r.selected, max(0, len(r.messages)-1))
