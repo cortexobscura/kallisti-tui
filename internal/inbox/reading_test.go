@@ -660,3 +660,17 @@ func TestLateHistoryKeepsNewerMessageUnread(t *testing.T) {
 		t.Fatal("lost the message before the deleted one")
 	}
 }
+
+func TestPagingWhileLoadingKeepsTheStart(t *testing.T) {
+	m := fixture(t)
+	key(m, "enter")
+	key(m, "esc")
+	for range 6 {
+		expectPress(t, m, "pgdown", "", 0)
+	}
+	m.receive(session.Event{Type: "history", Channel: 1, Messages: []session.Message{{ID: 10, Channel: 1, Author: "bob", Text: "old"}, {ID: 12, Channel: 1, Author: "bob", Text: "START" + strings.Repeat("\nrow", 80) + "\nFINISH"}}})
+	if frame := m.render(); !strings.Contains(frame, "START") || strings.Contains(frame, "FINISH") {
+		t.Fatal(frame)
+	}
+	expectPress(t, m, "pgdown", "", 0)
+}
