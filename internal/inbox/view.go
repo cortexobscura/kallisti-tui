@@ -293,7 +293,8 @@ func (m *model) timeline(w, h int) []string {
 	var spans []span
 	start, end := 0, 0
 	// at least two rows per message. skip messages far outside the viewport.
-	for i := max(0, r.selected-h); i < min(len(r.messages), r.selected+h); i++ {
+	base := max(0, r.selected-h)
+	for i := base; i < min(len(r.messages), r.selected+h); i++ {
 		msg := r.messages[i]
 		msg.Thread = nil
 		if thread := m.starts[msg.ID]; thread != nil {
@@ -324,7 +325,7 @@ func (m *model) timeline(w, h int) []string {
 			}
 			lines = append(lines, row)
 		}
-		spans = append(spans, span{msg.ID, from, len(lines)})
+		spans = append(spans, span{from, len(lines)})
 		if i == r.selected {
 			end = len(lines)
 		}
@@ -336,7 +337,7 @@ func (m *model) timeline(w, h int) []string {
 			top = start + min(r.offset, end-start-h)
 		}
 	}
-	m.recordShown(spans, top, top+h)
+	m.recordShown(spans, base, w, top, top+h)
 	return lines[top:min(len(lines), top+h)]
 }
 

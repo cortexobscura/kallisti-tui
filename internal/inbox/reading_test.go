@@ -522,6 +522,11 @@ func answer(t *testing.T, m *model, id int64) {
 	t.Helper()
 	expectPress(t, m, "h", "h", 0)
 	expectPress(t, m, "enter", "", 0)
+	confirm(t, m, id)
+}
+
+func confirm(t *testing.T, m *model, id int64) {
+	t.Helper()
 	own := post(id, m.active.id, "alice")
 	own.Nonce = m.active.pending
 	m.receive(own)
@@ -673,4 +678,72 @@ func TestPagingWhileLoadingKeepsTheStart(t *testing.T) {
 		t.Fatal(frame)
 	}
 	expectPress(t, m, "pgdown", "", 0)
+}
+
+// tallRoom has a read chat with an own message selected, then a long message of
+// which only the first rows fit below it.
+func tallRoom(t *testing.T, rows int) *model {
+	t.Helper()
+	m := opened(t)
+	echo(m, 1, 12)
+	answer(t, m, 13)
+	msg := post(14, 1, "bob")
+	msg.Message.Text = strings.TrimSuffix(strings.Repeat("row\n", rows), "\n")
+	m.receive(msg)
+	m.render()
+	if m.seen != 0 {
+		t.Fatal("long message fits")
+	}
+	return m
+}
+
+func TestTallMessageShownOverSeveralFrames(t *testing.T) {
+	m := tallRoom(t, 18)
+	answer(t, m, 15)
+	expectPress(t, m, "a", "a", 15)
+
+	// rows between the two frames were never drawn.
+	m = tallRoom(t, 40)
+	answer(t, m, 15)
+	expectPress(t, m, "a", "a", 0)
+
+	// other wrapping or another text voids the first frame.
+	for _, change := range []func(*model, session.Message){
+		func(m *model, _ session.Message) { m.width = 70 },
+		func(m *model, msg session.Message) {
+			msg.Text = strings.ReplaceAll(msg.Text, "row", "new")
+			m.receive(session.Event{Type: "message-edited", Message: msg})
+		},
+		func(m *model, msg session.Message) {
+			msg.Text += "\nrow"
+			m.active.messages[len(m.active.messages)-1] = msg
+		},
+	} {
+		m = tallRoom(t, 18)
+		expectPress(t, m, "h", "h", 0)
+		expectPress(t, m, "enter", "", 0)
+		change(m, m.active.messages[len(m.active.messages)-1])
+		confirm(t, m, 15)
+		expectPress(t, m, "a", "a", 0)
+	}
+
+	// paging through the selected message counts, skipping a part does not.
+	for _, all := range []bool{true, false} {
+		m = tallRoom(t, 60)
+		key(m, "esc")
+		key(m, "down")
+		m.render()
+		m.active.shown = 13 // selecting the newest message would settle it.
+		if !all {
+			m.active.offset = 30
+		}
+		m.receive(post(15, 1, "bob"))
+		for range 6 {
+			expectPress(t, m, "pgdown", "", 0)
+		}
+		m.render()
+		if got := m.active.shown >= 14; got != all {
+			t.Fatalf("paged all %t, recorded %t", all, got)
+		}
+	}
 }

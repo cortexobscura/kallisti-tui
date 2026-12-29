@@ -30,6 +30,7 @@ type room struct {
 	line                  int64 // the unread line stays after this message while the chat is open.
 	readAttempt           *readTimeout
 	shown                 int64   // unread messages were on screen without a gap through this one.
+	partial               partial // the message after it, as far as it was on screen.
 	missed                []int64 // messages that arrived while no history was loaded or requested.
 	mentions              int
 	messages              []session.Message
@@ -407,6 +408,9 @@ func (m *model) receive(e session.Event) tea.Cmd {
 			m.revealed = 0
 		}
 		if r = m.rooms[e.Message.Channel]; r != nil {
+			if r.partial.id == e.Message.ID {
+				r.partial = partial{}
+			}
 			if r.loading {
 				delete(r.reactionChanges, e.Message.ID)
 				r.remember(e.Message.ID, &e.Message)
