@@ -78,6 +78,36 @@ func TestPickerTabGoesOneLevelDeeper(t *testing.T) {
 	}
 }
 
+func TestEnterAfterPickedFolder(t *testing.T) {
+	for _, open := range []string{"tab", "enter"} {
+		m, dir := pickerFixture(t, "a/other", "b/plan")
+		settle(m, m.key("", dir))
+		key(m, "down")
+		key(m, open)
+		if m.file.path != dir+"b/" {
+			t.Fatal("picked folder not entered:", m.file.path)
+		}
+		search := m.key("", "plan")
+		key(m, "enter")
+		if settle(m, search) == nil || !m.file.waiting || m.file.path != dir+"b/plan" {
+			t.Fatal("enter lost after", open)
+		}
+
+		// a move on the old rows after that is a new pick, and still counts.
+		key(m, "esc")
+		key(m, "ctrl+a")
+		settle(m, m.key("", dir))
+		key(m, "down")
+		key(m, open)
+		search = m.key("", "plan")
+		key(m, "up")
+		key(m, "enter")
+		if settle(m, search) != nil || m.file.waiting {
+			t.Fatal("enter acted without its row after", open)
+		}
+	}
+}
+
 func TestPickerListsLargeFolder(t *testing.T) {
 	// more than the 20,000 entries a search once stopped at.
 	const count = 20100
