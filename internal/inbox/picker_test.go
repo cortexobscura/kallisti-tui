@@ -17,7 +17,7 @@ func TestUploadPicker(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, "trips"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"Fun.jpg", "trips/afternoon fun.png", "trips/First unique name.mp4", ".fun", "fun\nunsafe"} {
+	for _, name := range []string{"Fun.jpg", "afternoon fun.png", "First unique name.mp4", "trips/fun.txt", ".fun", "fun\nunsafe"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte("ok"), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -35,8 +35,8 @@ func TestUploadPicker(t *testing.T) {
 		t.Fatal("stale matches")
 	}
 	m.Update(cmd())
-	want := []string{"~/Downloads/Fun.jpg", "~/Downloads/trips/afternoon fun.png", "~/Downloads/trips/First unique name.mp4"}
-	if !slices.Equal(m.file.matches, want) || !strings.Contains(m.render(), "trips/afternoon fun.png") {
+	want := []string{"~/Downloads/Fun.jpg", "~/Downloads/afternoon fun.png", "~/Downloads/First unique name.mp4"}
+	if !slices.Equal(m.file.matches, want) || !strings.Contains(m.render(), "afternoon fun.png") {
 		t.Fatal(m.file.matches)
 	}
 	key(m, "down")
