@@ -27,6 +27,8 @@ type room struct {
 	name                  string
 	direct                bool
 	read, latest          int64
+	line                  int64 // the unread line stays after this message while the chat is open.
+	readAttempt           *readTimeout
 	mentions              int
 	messages              []session.Message
 	selected, offset      int
@@ -66,6 +68,7 @@ type model struct {
 	blocks               map[string]bool
 	saveBlock            func(string, bool) (map[string]bool, error)
 	revealed             int64
+	seen                 int64 // the newest message, if the last frame showed its end.
 	roles                session.Roles
 	restrictions         []session.Restriction
 	file                 *filePrompt
@@ -307,6 +310,16 @@ func (m *model) receive(e session.Event) tea.Cmd {
 		r.loaded = true
 		r.more = e.More
 		if first {
+			r.line = r.read
+			// the newest message may have been deleted before the history was loaded.
+			newest := r.read
+			if len(r.messages) > 0 {
+				newest = r.messages[len(r.messages)-1].ID
+			}
+			if newest < r.latest {
+				r.latest = newest
+				m.recount(r)
+			}
 			r.selected = max(0, len(r.messages)-1)
 			for i, msg := range r.messages {
 				if msg.ID > r.read {
@@ -317,10 +330,16 @@ func (m *model) receive(e session.Event) tea.Cmd {
 		}
 	case "read":
 		m.rememberRead(e)
+		if r != nil && r.readAttempt != nil && e.ReadID >= r.readAttempt.id {
+			r.readAttempt = nil
+		}
 		if r == nil || (!e.Back && e.ReadID < r.read) {
 			return nil
 		}
 		r.read = e.ReadID
+		if e.Back {
+			r.line = min(r.line, r.read)
+		}
 		if r.read >= r.latest {
 			r.mentions = 0
 		} else {
@@ -338,6 +357,10 @@ func (m *model) receive(e session.Event) tea.Cmd {
 				r.mentions++
 			}
 			if m.owns(msg) && r.latest <= r.read {
+				// an own message never starts the unread part. sending one here ends it.
+				if r.line >= r.latest || e.Nonce != "" && e.Nonce == r.pending {
+					r.line = msg.ID
+				}
 				r.read = msg.ID
 			}
 			r.latest = msg.ID
@@ -456,6 +479,10 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.voice.lookup = nil
 			m.voice.message = "Room chat timed out · c retries"
 		}
+	case *readTimeout:
+		if r := m.rooms[v.channel]; r != nil && r.readAttempt == v {
+			r.readAttempt = nil
+		}
 	case *historyTimeout:
 		m.historyExpired(v)
 	case *sendTimeout:
@@ -564,6 +591,10 @@ func (m *model) open(r *room, focus mode) tea.Cmd {
 	m.closeFile()
 	m.revealed = 0
 	m.command = ""
+	// a jump inside the open conversation keeps its unread line.
+	if m.active != r || m.mode == list || m.mode == search {
+		r.line = r.read
+	}
 	m.active = r
 	m.mode = focus
 	if r.pending != "" {

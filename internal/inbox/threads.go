@@ -107,6 +107,7 @@ func (m *model) removeThread(parent, id int64) tea.Cmd {
 	if m.mode == list || m.mode == search {
 		return nil
 	}
+	m.active.line = m.active.read
 	cmd := m.open(m.active, browse)
 	m.notice = "Thread deleted"
 	return cmd
