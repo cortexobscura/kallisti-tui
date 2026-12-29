@@ -544,9 +544,10 @@ func TestAnswerPastUnseenMessagesDoesNotMark(t *testing.T) {
 		// leaving and coming back does not show the skipped messages either.
 		m.open(m.rooms[2], browse)
 		m.open(m.rooms[1], browse)
-		for _, k := range []string{"down", "up", "down", "pgdown"} {
+		for _, k := range []string{"down", "pgdown", "left", "up", "k"} {
 			expectPress(t, m, k, "", 0)
 		}
+		m.active.selected = 60
 		if m.render(); m.seen != 61 {
 			t.Fatal("expected the own message in view")
 		}
@@ -554,6 +555,12 @@ func TestAnswerPastUnseenMessagesDoesNotMark(t *testing.T) {
 	}
 	m := jumped()
 	expectPress(t, m, "end", "", 0)
+	expectPress(t, m, "down", "", 61)
+
+	// selecting the newest message counts, although it is already in view.
+	m = jumped()
+	expectPress(t, m, "up", "", 0)
+	expectPress(t, m, "down", "", 0)
 	expectPress(t, m, "down", "", 61)
 
 	// away from the newest message and back again.
@@ -776,4 +783,19 @@ func TestMarkedUnreadElsewhereForgetsWhatWasShown(t *testing.T) {
 	echo(m, 1, 12)
 	m.receive(back)
 	expectPress(t, m, "a", "a", 12)
+}
+
+func TestSearchJumpPastUnseenMessages(t *testing.T) {
+	m := unreadRoom(t)
+	m.render()
+	m.startFind()
+	m.find.results = []session.Message{m.active.messages[56]}
+	expectPress(t, m, "enter", "", 0)
+	if m.render(); m.seen != 60 || m.active.current().ID != 57 {
+		t.Fatal("expected the newest message in view")
+	}
+	for range 3 {
+		expectPress(t, m, "down", "", 0)
+	}
+	expectPress(t, m, "down", "", 60)
 }

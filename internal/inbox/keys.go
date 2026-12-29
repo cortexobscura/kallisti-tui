@@ -200,6 +200,7 @@ func (m *model) key(key, text string) tea.Cmd {
 			m.notice = "Local draft discarded"
 		}
 	case "j", "down":
+		m.moved = m.moved || r.selected == len(r.messages)-2
 		r.selected = min(r.selected+1, max(0, len(r.messages)-1))
 		r.offset = 0
 	case "k", "up":
