@@ -614,3 +614,49 @@ func TestAnswerAfterSeeingEverythingMarks(t *testing.T) {
 	answer(t, m, 61)
 	expectPress(t, m, "a", "a", 61)
 }
+
+func TestLateHistoryKeepsNewerMessageUnread(t *testing.T) {
+	late := func() *model {
+		m := fixture(t)
+		key(m, "enter")
+		m.Update(m.active.historyAttempt)
+		msg := post(13, 1, "bob")
+		msg.Message.Text = "@alice urgent"
+		m.receive(msg)
+		return m
+	}
+	m := late()
+	history(m)
+	if m.active.latest != 13 || m.active.mentions != 2 {
+		t.Fatalf("got latest %d and %d mentions", m.active.latest, m.active.mentions)
+	}
+	expectPress(t, m, "a", "a", 12)
+	echo(m, 1, 12)
+	if !m.active.unread() {
+		t.Fatal("lost the unread mark")
+	}
+	// a fresh page brings the missing message. it is not requested in a loop.
+	if !m.active.loading {
+		t.Fatal("missing message not requested")
+	}
+	history(m)
+	if m.active.loading {
+		t.Fatal("requested the page again")
+	}
+	m.receive(session.Event{Type: "history", Channel: 1, Messages: []session.Message{post(13, 1, "bob").Message}})
+	expectPress(t, m, "b", "b", 13)
+	// a message deleted before the page arrived is gone.
+	m = late()
+	m.receive(session.Event{Type: "message-deleted", Channel: 1, ID: 13})
+	history(m)
+	if m.active.latest != 12 {
+		t.Fatal("deleted message keeps the chat unread")
+	}
+	m = late()
+	m.receive(post(14, 1, "bob"))
+	m.receive(session.Event{Type: "message-deleted", Channel: 1, ID: 14})
+	history(m)
+	if m.active.latest != 13 {
+		t.Fatal("lost the message before the deleted one")
+	}
+}
