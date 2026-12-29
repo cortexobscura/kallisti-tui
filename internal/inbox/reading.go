@@ -1,7 +1,9 @@
 package inbox
 
 import (
+	"cmp"
 	"context"
+	"slices"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/cortexobscura/kallisti-tui/internal/session"
@@ -32,45 +34,54 @@ func (m *model) markSeen() tea.Cmd {
 }
 
 // span is the place of a message among the timeline rows.
-type span struct {
-	id         int64
-	start, end int
+type span struct{ start, end int }
+
+// partial counts the rows of a message that were on screen, from its first one
+// without a gap. another width or length wraps the message anew and voids it.
+type partial struct {
+	id                 int64
+	width, total, rows int
 }
 
 // recordShown extends the unread messages that were on screen without a gap.
-// sending jumps to the end by itself and can leave one. only a frame that
-// closes the gap, or the user moving to the newest message, gets past it.
-func (m *model) recordShown(spans []span, top, bottom int) {
+// jumps to the end by themselves can leave one. only frames that close the
+// gap, or the user moving to the newest message, get past it. base is the
+// index of the first span.
+func (m *model) recordShown(spans []span, base, width, top, bottom int) {
 	r := m.active
 	if !r.loaded || len(r.messages) == 0 {
 		return
 	}
-	newest := r.messages[len(r.messages)-1].ID
-	if s := spans[len(spans)-1]; s.id == newest && s.end <= bottom {
-		m.seen = newest
+	if base+len(spans) == len(r.messages) && spans[len(spans)-1].end <= bottom {
+		m.seen = r.messages[len(r.messages)-1].ID
 		if m.moved {
-			r.shown = newest
+			r.shown = m.seen
 		}
 	}
-	var first, last int64
-	for _, s := range spans {
-		// the selected message can be longer than the screen. its start was drawn before paging.
-		if first == 0 && s.end > top && (s.start >= top || s.id == r.current().ID) {
-			first = s.id
+	next, _ := slices.BinarySearchFunc(r.messages, max(r.read, r.shown)+1, func(msg session.Message, id int64) int { return cmp.Compare(msg.ID, id) })
+	for i := next; i < len(r.messages); i++ {
+		msg := r.messages[i]
+		if m.owns(msg) {
+			r.shown = msg.ID
+			continue
 		}
-		if s.end <= bottom {
-			last = s.id
+		if i < base || i >= base+len(spans) {
+			return
 		}
-	}
-	next := first
-	for _, msg := range r.messages {
-		if msg.ID > max(r.read, r.shown) && !m.owns(msg) {
-			next = msg.ID
-			break
+		s := spans[i-base]
+		now := partial{id: msg.ID, width: width, total: s.end - s.start}
+		if p := r.partial; p.id == now.id && p.width == now.width && p.total == now.total {
+			now.rows = p.rows
 		}
-	}
-	if first != 0 && first <= next && last >= next {
-		r.shown = max(r.shown, last)
+		if s.start >= bottom || top-s.start > now.rows {
+			return
+		}
+		now.rows = max(now.rows, min(bottom, s.end)-s.start)
+		r.partial = now
+		if now.rows < now.total {
+			return
+		}
+		r.shown = msg.ID
 	}
 }
 
