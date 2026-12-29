@@ -290,6 +290,7 @@ func (m *model) timeline(w, h int) []string {
 		return []string{fit("  "+status, w)}
 	}
 	var lines []string
+	var spans []span
 	start, end := 0, 0
 	// at least two rows per message. skip messages far outside the viewport.
 	for i := max(0, r.selected-h); i < min(len(r.messages), r.selected+h); i++ {
@@ -304,6 +305,7 @@ func (m *model) timeline(w, h int) []string {
 		if i == r.selected {
 			start = len(lines)
 		}
+		from := len(lines)
 		for j, s := range m.messageLines(msg, w-3) {
 			prefix := "   "
 			if i == r.selected {
@@ -322,6 +324,7 @@ func (m *model) timeline(w, h int) []string {
 			}
 			lines = append(lines, row)
 		}
+		spans = append(spans, span{msg.ID, from, len(lines)})
 		if i == r.selected {
 			end = len(lines)
 		}
@@ -333,9 +336,7 @@ func (m *model) timeline(w, h int) []string {
 			top = start + min(r.offset, end-start-h)
 		}
 	}
-	if last := len(r.messages) - 1; r.loaded && last < r.selected+h && len(lines) <= top+h {
-		m.seen = r.messages[last].ID
-	}
+	m.recordShown(spans, top, top+h)
 	return lines[top:min(len(lines), top+h)]
 }
 
@@ -370,6 +371,7 @@ func (m *model) contentHeight(h int) int {
 func (m *model) screen() string {
 	w, h := m.width, m.height
 	m.seen = 0
+	defer func() { m.moved = false }()
 	if w < 16 || h < 7 {
 		if m.voice.recorded() {
 			return fit(m.voice.status(), w)

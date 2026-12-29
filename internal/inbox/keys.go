@@ -139,6 +139,7 @@ func (m *model) key(key, text string) tea.Cmd {
 	switch key {
 	case "j", "down", "k", "up", "pgdown", "pgup", "home", "end":
 		mark = m.markSeen()
+		m.moved = m.seen == 0 || key == "end"
 	}
 	switch key {
 	case "b":

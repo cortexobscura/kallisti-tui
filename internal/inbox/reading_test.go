@@ -503,3 +503,114 @@ func TestKeyMessagesReachTheMark(t *testing.T) {
 		t.Fatal("key press not counted")
 	}
 }
+
+// unreadRoom opens a chat with fifty unread messages, more than a frame holds.
+func unreadRoom(t *testing.T) *model {
+	t.Helper()
+	m := fixture(t)
+	key(m, "enter")
+	var batch []session.Message
+	for id := int64(1); id <= 60; id++ {
+		batch = append(batch, session.Message{ID: id, Channel: 1, Author: "bob", Verified: true, Text: "line"})
+	}
+	m.receive(session.Event{Type: "history", Channel: 1, Messages: batch})
+	return m
+}
+
+// answer sends the draft and confirms it, which jumps to the own message.
+func answer(t *testing.T, m *model, id int64) {
+	t.Helper()
+	expectPress(t, m, "h", "h", 0)
+	expectPress(t, m, "enter", "", 0)
+	own := post(id, m.active.id, "alice")
+	own.Nonce = m.active.pending
+	m.receive(own)
+	if own.Nonce == "" || m.active.current().ID != id {
+		t.Fatal("answer not confirmed")
+	}
+}
+
+func TestAnswerPastUnseenMessagesDoesNotMark(t *testing.T) {
+	jumped := func() *model {
+		m := unreadRoom(t)
+		answer(t, m, 61)
+		expectPress(t, m, "a", "a", 0)
+		expectPress(t, m, "left", "", 0)
+		// leaving and coming back does not show the skipped messages either.
+		m.open(m.rooms[2], browse)
+		m.open(m.rooms[1], browse)
+		for _, k := range []string{"down", "up", "down", "pgdown"} {
+			expectPress(t, m, k, "", 0)
+		}
+		if m.render(); m.seen != 61 {
+			t.Fatal("expected the own message in view")
+		}
+		return m
+	}
+	m := jumped()
+	expectPress(t, m, "end", "", 0)
+	expectPress(t, m, "down", "", 61)
+
+	// away from the newest message and back again.
+	m = jumped()
+	for m.render(); m.seen != 0; m.render() {
+		expectPress(t, m, "up", "", 0)
+	}
+	for m.render(); m.seen == 0; m.render() {
+		expectPress(t, m, "down", "", 0)
+	}
+	expectPress(t, m, "down", "", 61)
+
+	m = jumped()
+	expectPress(t, m, "m", "", 61)
+	echo(m, 1, 61)
+	m.receive(post(62, 1, "bob"))
+	expectPress(t, m, "down", "", 62)
+
+	// a partial mark leaves unseen messages behind.
+	m = jumped()
+	expectPress(t, m, "up", "", 0)
+	expectPress(t, m, "m", "", 60)
+	echo(m, 1, 60)
+	expectPress(t, m, "down", "", 61)
+	m = jumped()
+	for range 5 {
+		expectPress(t, m, "up", "", 0)
+	}
+	expectPress(t, m, "m", "", 56)
+	echo(m, 1, 56)
+	expectPress(t, m, "down", "", 61)
+
+	// a second answer does not hide the gap.
+	m = jumped()
+	key(m, "i")
+	answer(t, m, 62)
+	expectPress(t, m, "a", "a", 0)
+	expectPress(t, m, "ctrl+k", "", 0)
+}
+
+func TestAnswerAfterSeeingEverythingMarks(t *testing.T) {
+	// both unread messages were on screen.
+	m := opened(t)
+	key(m, "ctrl+u")
+	m.render()
+	m.active.draft, m.active.cursor = "hi", 2
+	expectPress(t, m, "enter", "", 0)
+	own := post(13, 1, "alice")
+	own.Nonce = m.active.pending
+	m.receive(own)
+	expectPress(t, m, "a", "a", 13)
+
+	// read down to a few messages before the end, which the jump then shows.
+	m = unreadRoom(t)
+	key(m, "esc")
+	for range 40 {
+		expectPress(t, m, "down", "", 0)
+	}
+	key(m, "i")
+	if m.render(); m.seen != 0 {
+		t.Fatal("newest message already in view")
+	}
+	answer(t, m, 61)
+	expectPress(t, m, "a", "a", 61)
+}
