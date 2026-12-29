@@ -141,7 +141,7 @@ Recovery never saves its replacement session. Never pass a password or recovery 
 
 Start with unread direct messages and mentions, followed by other unread conversations. `@N` shows the server’s mention count (every incoming DM counts), `•` marks unread activity and `~` means you have a draft. Marks sit beside the name and unread rows are highlighted, without opening anything first. `↑ N unread` and `↓ N unread` count unread conversations outside the visible part of the list. Below 82 columns an open conversation hides the list, so its header counts what is unread elsewhere: `3 unread · @1` means three other conversations with one mention or direct message among them. When that would cut the name, it shortens to `•3 @1`.
 
-**Reading marks a conversation as read.** Opening one does not. Once the end of its newest message is on screen, the next key that types in the composer, or selects or scrolls in the history, marks everything as read across your devices. This includes unread messages further up. A chat left open stays unread until you press such a key. **Esc**, **Enter**, shortcuts that open a panel and keys pressed elsewhere do not count. If the server does not confirm the mark, the chat stays unread and a later key press tries again. The `── Unread` line stays in place until you open the conversation again, reconnect or answer after reading everything.
+**Reading marks a conversation as read.** Opening one does not. Once the end of its newest message is on screen, the next key that types in the composer, or selects or scrolls in the history, marks everything as read across your devices. This includes unread messages further up. Sending an answer jumps to the end by itself: if that skips unread messages you have not seen, nothing is marked until you press **End** or move to the newest message, and then press another such key. A chat left open stays unread until you press such a key. **Esc**, **Enter**, shortcuts that open a panel and keys pressed elsewhere do not count. If the server does not confirm the mark, the chat stays unread and a later key press tries again. To mark only part of a chat, select a message and press **m** while the newest message is out of view, or before any other key that counts. Once the newest message is in view, moving the selection already marks the whole chat. The `── Unread` line stays in place until you open the conversation again, reconnect or answer after reading everything.
 
 | Where | Key | Action |
 | --- | --- | --- |
@@ -158,7 +158,7 @@ Start with unread direct messages and mentions, followed by other unread convers
 | History | ↑ at the top | Fetch older messages while keeping the selection in place |
 | History | Home / End | Jump to the first or last loaded message |
 | History | PgUp / PgDn | Scroll within a long message |
-| History | m | Mark only through the selected message as read across devices |
+| History | m | Mark through the selected message as read across devices |
 | History | i or r | Resume a draft or reply to the selected message |
 | Composer | Ctrl+A / Ctrl+X | Upload a file / remove the last attachment from this draft |
 | History | b | Block or unblock the selected author locally |
