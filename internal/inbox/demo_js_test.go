@@ -5,6 +5,18 @@ import (
 	"testing"
 )
 
+func TestDemoMarksRead(t *testing.T) {
+	d := NewDemo()
+	d.Frame("", 100, 25, "")
+	if !d.m.active.unread() {
+		t.Fatal("opening marked the chat")
+	}
+	d.Frame("h", 100, 25, "")
+	if d.m.active.unread() {
+		t.Fatal("typing did not mark the chat")
+	}
+}
+
 func TestDemoScenarios(t *testing.T) {
 	d := NewDemo()
 	for _, step := range []struct{ action, data, want string }{
