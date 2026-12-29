@@ -39,7 +39,8 @@ func selected(m *model) string {
 	return filepath.Base(m.file.matches[m.file.index])
 }
 
-// an early enter waits for the results and then does what a late one does.
+// an early enter waits for the results and then does what a late one does. the
+// exception is in TestEnterIsDroppedWithChosenRow.
 func TestEarlyAndLateEnterAgree(t *testing.T) {
 	for _, c := range []struct {
 		name, first string
@@ -52,7 +53,6 @@ func TestEarlyAndLateEnterAgree(t *testing.T) {
 		{"exact beside longer names", "", 0, "plan", []string{"plan", "plan.txt"}, "plan", true},
 		{"chosen row beats exact path", "pla", 1, "n", []string{"plan", "plan.txt"}, "plan.txt", false},
 		{"chosen row is the exact path", "pla", 2, "n", []string{"plan", "plan.txt"}, "plan", true},
-		{"chosen row no longer matches", "p", 2, "lan", []string{"plan", "plan.txt", "pot"}, "plan", true},
 		{"chosen folder", "pla", 1, "n", []string{"plan", "planned/inner.txt"}, "planned/", false},
 		{"only longer names", "", 0, "plan", []string{"plan.txt", "plan-old.txt"}, "plan-old.txt", false},
 		{"other letter case", "", 0, "plan", []string{"Plan"}, "Plan", false},
@@ -139,6 +139,93 @@ func TestWaitingEnterIsDropped(t *testing.T) {
 	key(m, "ctrl+a")
 	if m.file.submit {
 		t.Fatal("new prompt inherited enter")
+	}
+}
+
+// enter was meant for the highlighted row. when that row is gone from the
+// results, the typed path must not upload in its place.
+func TestEnterIsDroppedWithChosenRow(t *testing.T) {
+	for _, c := range []struct {
+		name, first, typed, row string
+		early, remove           bool
+	}{
+		{"moved during the search", "p", "lan", "pot", false, false},
+		{"moved before typing", "p", "lan", "pot", true, false},
+		{"deleted after a move during the search", "pla", "n", "plan.txt", false, true},
+		{"deleted after a move before typing", "pla", "n", "plan.txt", true, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m, dir := pickerFixture(t, "plan", "plan.txt", "pot")
+			settle(m, m.key("", dir+c.first))
+			if c.early {
+				key(m, "up")
+			}
+			search := m.key("", c.typed)
+			if !c.early {
+				key(m, "up")
+			}
+			if selected(m) != c.row {
+				t.Fatal("wrong row chosen:", selected(m))
+			}
+			key(m, "enter")
+			if c.remove {
+				if err := os.Remove(dir + c.row); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if settle(m, search) != nil || m.file.waiting || m.file.submit || m.file.path != dir+"plan" {
+				t.Fatal("enter acted without its row")
+			}
+			if selected(m) != "plan" || !strings.Contains(m.render(), "› plan ") {
+				t.Fatal("new rows not shown")
+			}
+			// the screen now shows what another enter does.
+			if key(m, "enter") == nil || !m.file.waiting {
+				t.Fatal("later enter did not upload")
+			}
+		})
+	}
+}
+
+func TestRejectedTextDropsWaitingEnter(t *testing.T) {
+	for _, text := range []string{"two\nlines", "bell\a", strings.Repeat("x", 2001)} {
+		m, dir := pickerFixture(t, "plan")
+		search := m.key("", dir+"plan")
+		key(m, "enter")
+		if m.key("", text) != nil || m.file.path != dir+"plan" {
+			t.Fatal("text was not rejected")
+		}
+		if settle(m, search) != nil || m.file.waiting {
+			t.Fatal("rejected text kept the waiting enter")
+		}
+	}
+}
+
+func TestHintDuringSearch(t *testing.T) {
+	m, dir := pickerFixture(t, "plan", "plan.txt")
+	settle(m, m.key("", dir+"plan"))
+	if !strings.Contains(m.render(), "Enter upload") {
+		t.Fatal("exact path not offered")
+	}
+	m.key("", ".")
+	if strings.Contains(m.render(), "Enter upload") {
+		t.Fatal("outdated results offer an upload")
+	}
+}
+
+func TestEnterInUnreadableFolder(t *testing.T) {
+	m, dir := pickerFixture(t, "locked/plan")
+	if err := os.Chmod(dir+"locked", 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir+"locked", 0700) })
+	if d, err := os.Open(dir + "locked"); err == nil {
+		_ = d.Close()
+		t.Skip("this user can read every folder")
+	}
+	settle(m, m.key("", dir+"locked/plan"))
+	if key(m, "enter") != nil || m.file.waiting || m.notice != "Cannot read directory" {
+		t.Fatal(m.notice)
 	}
 }
 
