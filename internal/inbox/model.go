@@ -355,6 +355,8 @@ func (m *model) receive(e session.Event) tea.Cmd {
 		r.read = e.ReadID
 		if e.Back {
 			r.line = min(r.line, r.read)
+			r.shown = min(r.shown, r.read)
+			r.partial = partial{}
 		}
 		if r.read >= r.latest {
 			r.mentions = 0
