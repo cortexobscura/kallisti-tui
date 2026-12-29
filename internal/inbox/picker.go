@@ -12,6 +12,12 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
+// a directory that cannot be listed says nothing about the file in it.
+const (
+	noHome     = "Home directory unavailable"
+	unreadable = "Cannot read directory"
+)
+
 type fileSearch struct {
 	cancel context.CancelFunc
 }
@@ -34,16 +40,17 @@ func (p *filePrompt) stopSearch() {
 }
 
 // showMatches replaces the previous rows. a row the user moved to stays
-// selected while it still matches.
-func (p *filePrompt) showMatches(v fileMatches) {
-	index := -1
-	if p.moved && len(p.matches) > 0 {
+// selected while it still matches. it reports whether such a row was lost.
+func (p *filePrompt) showMatches(v fileMatches) bool {
+	index, moved := -1, p.moved
+	if moved && len(p.matches) > 0 {
 		index = slices.Index(v.paths, p.matches[p.index])
 	}
 	p.search = nil
 	p.index, p.moved = max(0, index), index >= 0
 	p.matches, p.status, p.exact = v.paths, v.status, v.exact
 	p.listed, _ = filepath.Split(p.path)
+	return moved && !p.moved
 }
 
 // ready reports whether enter uploads the typed path instead of filling in the
@@ -116,14 +123,14 @@ func searchFiles(ctx context.Context, input string) fileMatches {
 	prefix, fragment := filepath.Split(input)
 	dir, err := expandPath(prefix)
 	if err != nil {
-		return fileMatches{status: "Home directory unavailable"}
+		return fileMatches{status: noHome}
 	}
 	if dir == "" {
 		dir = "."
 	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return fileMatches{status: "Cannot read directory"}
+		return fileMatches{status: unreadable}
 	}
 	defer func() { _ = root.Close() }()
 	query := strings.ToLower(fragment)

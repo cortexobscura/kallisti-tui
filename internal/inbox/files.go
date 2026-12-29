@@ -155,6 +155,9 @@ func (m *model) fileKey(key, text string) tea.Cmd {
 		// a search that found nothing leaves its status. there is nothing to upload.
 		if p.status != "" && !p.exact && len(p.matches) == 0 {
 			m.notice = "No file at this path"
+			if p.status == noHome || p.status == unreadable {
+				m.notice = p.status
+			}
 			return nil
 		}
 		if m.readOnly(m.active) {
@@ -187,7 +190,8 @@ func (m *model) fileKey(key, text string) tea.Cmd {
 }
 
 // fileFound shows the results. an enter pressed before they came then acts as if
-// it was pressed now.
+// it was pressed now, unless the row the user moved to is gone: it was meant for
+// that row and not for the typed path.
 func (m *model) fileFound(v fileMatches) tea.Cmd {
 	p := m.file
 	if p == nil || p.search == nil || p.search != v.search {
@@ -195,8 +199,7 @@ func (m *model) fileFound(v fileMatches) tea.Cmd {
 	}
 	submit := p.submit
 	p.submit = false
-	p.showMatches(v)
-	if submit {
+	if lost := p.showMatches(v); submit && !lost {
 		return m.fileKey("enter", "")
 	}
 	return nil
