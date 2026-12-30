@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/cortexobscura/kallisti-tui/internal/session"
 )
 
@@ -112,5 +113,54 @@ func TestFileOnlyRecovery(t *testing.T) {
 	key(m, "D")
 	if m.active.hasDraft() {
 		t.Fatal("discard retained attachment")
+	}
+}
+
+func TestFileSizeIsReadable(t *testing.T) {
+	const label = "a.pdf · 1.2 MB · application/pdf"
+	for _, view := range []string{"timeline", "save", "viewer"} {
+		m := fileFixture(t)
+		key(m, "esc")
+		r := m.active
+		r.messages[r.selected].Uploads = []session.Upload{{Name: "a.pdf", Type: "application/pdf", Size: 1258291}}
+		switch view {
+		case "save":
+			key(m, "s")
+		case "viewer":
+			key(m, "o")
+		}
+		if (m.file != nil) != (view != "timeline") || m.file != nil && (m.file.viewer != nil) != (view == "viewer") {
+			t.Fatalf("%s: wrong mode: %+v", view, m.file)
+		}
+		for _, w := range []int{120, 48, 24, 16} {
+			m.width = w
+			rows := strings.Split(ansi.Strip(m.render()), "\n")
+			for _, row := range rows {
+				if got := ansi.StringWidth(row); got != w {
+					t.Errorf("%s: row is %d cells wide, expected %d: %q", view, got, w, row)
+				}
+			}
+			// the save prompt has its own label below the timeline. the viewer hides
+			// the timeline, so a label on its screen is its own.
+			screen, want := strings.Join(rows, "\n"), "▸ "+label
+			switch view {
+			case "save":
+				screen, want = rows[len(rows)-1], "Enter save · "+label
+			case "viewer":
+				want = label
+				if strings.Contains(screen, "▸") {
+					t.Errorf("timeline behind the viewer at %d columns:\n%s", w, screen)
+				}
+			}
+			if w == 48 {
+				want, _, _ = strings.Cut(want, " · application")
+			}
+			if w >= 48 && !strings.Contains(screen, want) {
+				t.Errorf("%s at %d columns: no %q in\n%s", view, w, want, screen)
+			}
+			if got := solid(strings.Join(m.messageLines(r.messages[r.selected], w), "")); !strings.Contains(got, solid(label)) {
+				t.Errorf("%d columns: got %q", w, got)
+			}
+		}
 	}
 }

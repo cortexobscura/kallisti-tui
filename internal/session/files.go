@@ -75,7 +75,7 @@ func (c *Chat) Upload(ctx context.Context, token, filename string) (Upload, erro
 		return Upload{}, errors.New("cannot upload an empty file")
 	}
 	if size > c.Initial.UploadMax {
-		return Upload{}, fmt.Errorf("upload limit is %d bytes", c.Initial.UploadMax)
+		return Upload{}, errors.New("upload limit is " + FormatSize(c.Initial.UploadMax))
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.account.origin+"/api/upload", io.LimitReader(f, size))
 	if err != nil || token == "" {
