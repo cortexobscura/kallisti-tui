@@ -39,7 +39,7 @@ type fileResult struct {
 func (r *room) hasDraft() bool { return r.draft != "" || len(r.files) > 0 }
 
 func fileLabel(u session.Upload) string {
-	return fmt.Sprintf("%s · %d bytes · %s", oneLine(u.Name), u.Size, oneLine(u.Type))
+	return fmt.Sprintf("%s · %s · %s", oneLine(u.Name), session.FormatSize(u.Size), oneLine(u.Type))
 }
 
 func (m *model) startFile(upload bool) {
