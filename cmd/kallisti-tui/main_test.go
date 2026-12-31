@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"runtime/debug"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -22,6 +24,26 @@ func TestRefuseInvalidArgumentsBeforePrompt(t *testing.T) {
 		if err == nil || strings.Contains(err.Error()+output.String(), "secret") {
 			t.Fatal("invalid or sensitive arguments accepted or printed")
 		}
+	}
+}
+
+// without the handler the signal ends the test process.
+func TestClosedTerminalCancels(t *testing.T) {
+	for _, sig := range []syscall.Signal{syscall.SIGHUP, syscall.SIGINT} {
+		ctx, stop := interruptible()
+		self, err := os.FindProcess(os.Getpid())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := self.Signal(sig); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(5 * time.Second):
+			t.Error("ignored", sig)
+		}
+		stop()
 	}
 }
 

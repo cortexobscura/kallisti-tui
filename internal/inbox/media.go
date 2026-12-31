@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"io"
 	"os"
 	"os/exec"
 	"runtime"
@@ -28,11 +29,11 @@ type mediaResult struct {
 	viewer       *mediaViewer
 	picture      image.Image
 	text, status string
+	opened       <-chan error // the exit of the system opener.
 }
 
-var mediaFormats = map[string]string{
-	"audio/mpeg": "mp3", "audio/mp4": "mov", "video/mp4": "mov", "audio/ogg": "ogg",
-	"video/webm": "matroska", "audio/wav": "wav", "audio/flac": "flac",
+type attachments interface {
+	ReadAttachment(context.Context, session.Upload, io.Writer) error
 }
 
 func (m *model) viewerKey(key string) tea.Cmd {
@@ -73,15 +74,14 @@ func (m *model) viewerKey(key string) tea.Cmd {
 		u := p.message.Uploads[p.index]
 		ctx, cancel := context.WithCancel(m.ctx)
 		p.cancel = cancel
-		c := m.chat
-		v.status = "Loading preview…"
-		if mediaFormats[u.Type] != "" {
-			v.status = "Loading or playing in mpv · Esc stops playback"
-		}
+		c, folder := m.chat, m.media
+		// an opener that still runs reports to the viewer it started from.
+		v = &mediaViewer{status: "Loading…"}
+		p.viewer = v
 		return func() tea.Msg {
 			defer cancel()
 			result := mediaResult{viewer: v}
-			if err := result.open(ctx, c, u); err != nil {
+			if err := result.open(ctx, c, folder, u); err != nil {
 				result.status = oneLine(err.Error())
 			}
 			return result
@@ -90,39 +90,51 @@ func (m *model) viewerKey(key string) tea.Cmd {
 	return nil
 }
 
-// native macos windows do not require x11. avoid opening a window on
-// a remote desktop for an ssh session without a forwarded display.
-func videoDisplay(goos string) bool {
-	if os.Getenv("DISPLAY") != "" || os.Getenv("WAYLAND_DISPLAY") != "" {
-		return true
+// systemOpener names the program that opens a file on this desktop. it is empty
+// without one. open on macos always uses the screen of that mac, so an ssh
+// session never gets it, even with a forwarded x11 display.
+func systemOpener(goos string) string {
+	switch goos {
+	case "darwin":
+		if os.Getenv("SSH_CONNECTION") == "" && os.Getenv("SSH_CLIENT") == "" && os.Getenv("SSH_TTY") == "" {
+			return "open"
+		}
+	case "linux", "freebsd":
+		if os.Getenv("DISPLAY") != "" || os.Getenv("WAYLAND_DISPLAY") != "" {
+			return "xdg-open"
+		}
 	}
-	return goos == "darwin" && os.Getenv("SSH_CONNECTION") == "" &&
-		os.Getenv("SSH_CLIENT") == "" && os.Getenv("SSH_TTY") == ""
+	return ""
 }
 
-func (v *mediaResult) open(ctx context.Context, c *session.Chat, u session.Upload) error {
-	if mediaFormats[u.Type] != "" {
-		if u.Size > 256<<20 {
-			return errors.New("over 256 MiB playback limit")
-		}
-		if _, err := exec.LookPath("mpv"); err != nil {
-			return errors.New("install mpv on the TUI host for playback")
-		}
-		if strings.HasPrefix(u.Type, "video/") && !videoDisplay(runtime.GOOS) {
-			return errors.New("video needs a display on the TUI host")
-		}
-		if err := playMedia(ctx, c, u); err != nil {
-			return err
-		}
-		v.status = "Playback ended"
-		return nil
-	}
-	if strings.HasPrefix(u.Type, "audio/") || strings.HasPrefix(u.Type, "video/") {
-		return errors.New("unsupported playback format")
-	}
+func (v *mediaResult) open(ctx context.Context, c attachments, folder *mediaFolder, u session.Upload) error {
 	picture := strings.HasPrefix(u.Type, "image/")
+	playable := strings.HasPrefix(u.Type, "audio/") || strings.HasPrefix(u.Type, "video/")
+	if _, listed := mediaFormats[u.Type]; !listed && (picture || playable) {
+		return errors.New("this type cannot be opened · press s to save the file")
+	}
+	opener := systemOpener(runtime.GOOS)
+	if playable && opener == "" {
+		return errors.New("no desktop on the TUI host · press s to save the file")
+	}
+	program, err := exec.LookPath(opener)
+	if playable && err != nil {
+		return errors.New("cannot find " + opener + " on the TUI host · press s to save the file")
+	}
+	if playable && u.Size > 256<<20 {
+		return errors.New("over 256 MiB limit · press s to save the file")
+	}
 	if picture && u.Size > maxPictureBytes {
 		return errors.New("over 16 MiB picture limit")
+	}
+	if (picture || playable) && err == nil {
+		opened, err := openMedia(ctx, c, folder, u, program)
+		if err != nil {
+			return err
+		}
+		v.opened = opened
+		v.status = "Opened in the default program"
+		return nil
 	}
 	if !picture && u.Size > 256<<10 {
 		return errors.New("over 256 KiB text preview limit")
@@ -149,48 +161,6 @@ func (v *mediaResult) open(ctx context.Context, c *session.Chat, u session.Uploa
 	return nil
 }
 
-// only pass a seekable anonymous file to mpv. never pass a signed url or
-// a remote filename and never let a playlist select another resource.
-func playMedia(ctx context.Context, c *session.Chat, u session.Upload) error {
-	f, err := os.CreateTemp("", "kallisti-*")
-	if err != nil {
-		return errors.New("cannot create temporary media file")
-	}
-	defer func() { _ = f.Close() }()
-	if os.Remove(f.Name()) != nil {
-		return errors.New("cannot unlink temporary media file")
-	}
-	if err := c.ReadAttachment(ctx, u, f); err != nil {
-		return err
-	}
-	if _, err := f.Seek(0, 0); err != nil {
-		return errors.New("cannot rewind media")
-	}
-	cmd := playerCommand(ctx, u.Type)
-	if cmd == nil {
-		return errors.New("unsupported playback format")
-	}
-	cmd.Stdin = f
-	if cmd.Run() != nil {
-		return errors.New("mpv playback failed · check format, display and audio output")
-	}
-	return nil
-}
-
-func playerCommand(ctx context.Context, mime string) *exec.Cmd {
-	format, ok := mediaFormats[mime]
-	if !ok {
-		return nil
-	}
-	cmd := exec.CommandContext(ctx, "mpv", "--no-config", "--no-load-scripts", "--no-ytdl", "--no-access-references", "--no-autoload-files", "--no-terminal", "--demuxer=lavf", "--demuxer-lavf-o=protocol_whitelist=pipe")
-	cmd.Args = append(cmd.Args, "--demuxer-lavf-format="+format)
-	if strings.HasPrefix(mime, "audio/") {
-		cmd.Args = append(cmd.Args, "--no-video")
-	}
-	cmd.Args = append(cmd.Args, "--", "fd://0")
-	return cmd
-}
-
 func (m *model) viewerView(w, h int) (string, []string, string, string) {
 	p := m.file
 	v := p.viewer
@@ -200,9 +170,6 @@ func (m *model) viewerView(w, h int) (string, []string, string, string) {
 	}
 	title := fmt.Sprintf("Attachment %d/%d · %s", p.index+1, len(p.message.Uploads), oneLine(u.Name))
 	hint := "Enter open · ←/→ file · s save · Esc back"
-	if mediaFormats[u.Type] != "" {
-		hint = "Enter play on TUI host · ←/→ file · s save · Esc back"
-	}
 	if p.cancel != nil {
 		hint = "Esc stop · s save"
 	}
