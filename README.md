@@ -166,6 +166,7 @@ Start with unread direct messages and mentions, followed by other unread convers
 | Search preview, attachment viewer or save prompt | Ctrl+Y | Reveal or hide spoilers in the selected result or file |
 | History | o / s | Browse attachments / save directly |
 | Composer | Enter / Ctrl+J | Send / insert a newline |
+| Composer | @ and part of a name | [List matching names](#mentions). ↑ ↓ choose, Tab or Enter insert, Esc closes the list |
 | Composer | ← → or Home / End | Move within the draft |
 | Composer | Ctrl+R / Ctrl+U | Remove the reply target / clear the text and reply, keeping attachments |
 | Composer | Esc | Keep the draft and switch to history for j/k navigation |
@@ -187,6 +188,14 @@ Use a terminal with bracketed paste for multiline input. The composer shows line
 The sidebar appears at 82 columns. In narrower panes use Esc for the inbox and Ctrl+K to switch. Set `NO_COLOR=1` for plain text.
 
 Spoilers marked with `||` on both sides stay hidden in history, quotes and search. Select the original message and press **v** to read it or edit your own hidden text. Moving away hides it again. For a file marked with the `SPOILER_` prefix, press **Ctrl+Y** in the viewer or save prompt to inspect its details. Only **Enter** opens, plays or saves it. Switching files hides the next spoiler.
+
+### Mentions
+
+Type **@** at the start of a word in a message, reply, thread or direct message. A list of up to eight names opens above the input, and each letter narrows it. Names that start with the typed text come first, then names that contain it. Upper and lower case do not matter. It also opens in the middle of a text, but not inside a word, an email address or a link.
+
+Use **↑/↓** to choose and **Tab** or **Enter** to insert the exact name and a space. While the list is open, **Enter** does not send. **Esc** closes the list for this word and keeps the draft. A second **Esc** leaves the composer as usual. Without a match there is no list, and all keys work as before.
+
+The list has the server members, the authors of the loaded messages and the people online. It leaves out your own name, [blocked](#local-blocks) names and names with control characters. `@everyone` and `@here` appear only if the server lets you manage its text channels, and never in a direct message. If a highlighted person leaves, nothing is highlighted and **Enter** only selects the next name. After you reopen a draft, the list returns with the next key that types or moves the cursor.
 
 ### Local blocks
 

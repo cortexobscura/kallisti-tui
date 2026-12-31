@@ -159,6 +159,18 @@ History pages merge by message ID and preserve the selected message. Drafts stay
 
 The view removes terminal and bidirectional controls, wraps by display width and uses grapheme boundaries for cursor movement. Bracketed paste is a single input event. The composer displays newlines inline so pasted content cannot act as navigation or send commands. Inputs mark the cursor by reversing the character under it, so moving it never shifts the text.
 
+### Names while typing a mention
+
+Follow the web client's [suggestions](https://github.com/kallisti-chat/kallisti/blob/e595247b93f01c012dbb31bcb0b56d2e96256906/apps/web/src/lib/suggest.ts) and [mentions](https://github.com/kallisti-chat/kallisti/blob/e595247b93f01c012dbb31bcb0b56d2e96256906/apps/web/src/lib/mentions.ts): the characters that may precede `@`, the sources, the order, the limit of eight and the kept space after the name. The typed part ends at a space or another `@`, but the inserted name can hold both. One rule is stricter: a word that contains `://` never opens the list, because the web client's opening marks also occur in links. Sort by lower-case code points instead of the browser's locale.
+
+Build the list from data that is already loaded, without a request. Only a key that types or moves the cursor opens it, so a reopened or restored draft starts without one. Remember the highlighted name and not its row. A membership change can then reorder the list but never put another name under a waiting Enter. If the highlighted name is gone, Enter highlights the first row. If no name is left, that Enter only shows a notice and the next one sends.
+
+A mention needs the exact name. Leave out names that the draft cannot hold unchanged, such as those with control characters, in place of offering a cleaned form that mentions nobody.
+
+The server accepts `@everyone` and `@here` from sessions with the MakeChannel permission in the root channel. It sends these permissions at login and after every change, in the same field that tells whether root allows speech. Offer both only with that permission, on a built-in server and outside direct chats. An author who uses one of these names is never offered.
+
+The list takes at most half of the timeline rows. Lay the timeline out in the remaining rows, so messages behind the list do not count as read.
+
 ### Local blocks
 
 Match lower-case names because unloaded quotes lack account IDs. Keep original messages for paging, read marks and reversible filtering. Check blocks before spoiler disclosure, file actions, search previews and quote rendering. Recount only with complete unread coverage and flag partial totals. Keep the list across socket replacement. Hash the origin and account name into the filename and lock each read-modify-write alongside profile updates. A failed save leaves the previous filter active.

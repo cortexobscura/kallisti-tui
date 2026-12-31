@@ -103,11 +103,16 @@ func (m *model) key(key, text string) tea.Cmd {
 		return nil
 	}
 	if m.mode == compose {
-		var mark tea.Cmd
-		if typing(key, text) {
-			mark = m.markSeen()
+		if m.nameKey(key) {
+			return nil
 		}
-		return tea.Batch(m.edit(key, text), mark)
+		if !typing(key, text) {
+			return m.edit(key, text)
+		}
+		mark := m.markSeen()
+		cmd := m.edit(key, text)
+		m.followNames()
+		return tea.Batch(cmd, mark)
 	}
 	if key == "esc" {
 		m.query = ""
@@ -231,6 +236,7 @@ func (m *model) key(key, text string) tea.Cmd {
 			r.reply = r.current().ID
 		}
 		m.mode = compose
+		m.names = nameList{}
 	case "m":
 		return m.markRead(r, r.current().ID)
 	}
