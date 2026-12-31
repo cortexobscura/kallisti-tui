@@ -16,7 +16,7 @@
 
 - **Catch up.** Jump between channels, DMs and followed threads. [Search messages](#message-search) across conversations and open a result without marking it read.
 - **Respond.** [Quote a message or start a thread](#replies-and-threads), [react, edit or delete](#message-actions), and keep a separate draft in each conversation while the client is running.
-- **Share files.** Find local files by typing part of a name. Preview text and pictures in the terminal, play audio and video with mpv, or save the original.
+- **Share files.** Find local files by typing part of a name. Read text in the terminal, open pictures, audio and video in the default program of your system, or save the original.
 - **Talk and listen.** Join muted, choose audio devices, adjust individual speaker volume and optionally filter microphone noise. Voice starts only after you confirm a join.
 - **Return to a conversation.** Save a login in the OS keyring or use a one-shot session. After a disconnect, review unconfirmed messages before retrying.
 
@@ -86,7 +86,7 @@ If the server recognizes only a Mumble registration, sign in with the account na
 | --- | --- |
 | Use chat without compiling voice support | Run `CGO_ENABLED=0 make build` instead of `make build`. File transfers and previews still work. |
 | Join voice rooms | Build with cgo and a C compiler. Install the [Opus runtime](#voice) on the machine running the client. |
-| Play audio or video attachments | Install mpv on that machine. Video needs a local macOS desktop or an X11 or Wayland display. |
+| Open pictures, audio or video in the default program | A local macOS desktop, or Linux or FreeBSD with `xdg-open` (package xdg-utils) and an X11 or Wayland display. |
 | Connect over SSH | Allocate a terminal with `ssh -t`. File paths, the keyring and audio devices belong to the remote host. |
 
 ### Your first conversation
@@ -199,16 +199,18 @@ The TUI saves blocked names in a private file under its configuration directory 
 1. Press **Ctrl+A** in the composer. Type a directory and part of a filename. For example, `~/dow` lists `~/Downloads/`, and `~/Downloads/fun` lists `~/Downloads/Fun day.jpg`. Use **↑/↓** to highlight a match and **Tab** to fill in its path. **Tab** on a directory lists what is inside it, one level deeper. Press **Enter** on the completed path to upload to the server. You can also paste an exact path and press **Enter**. If a search is still running, **Enter** waits for it and then acts as usual. A row you moved to is filled in first, even when a file has exactly the typed path. If the results no longer contain that row, the waiting **Enter** does nothing and you choose again. Editing the path, moving in the list or pressing **Esc** cancels the waiting **Enter**.
 2. Repeat to attach more files up to the server limit. **Ctrl+X** removes the most recent attachment from the draft. Removing it does not retract the uploaded bytes. The server manages unused uploads.
 3. Add optional text and press **Enter** to send. Documents, pictures, video and audio use the same uploader in channels, DMs and threads.
-4. Press **Esc** to browse history, select a message and press **o**. Use the arrow keys to choose an attachment. Only **Enter** starts a preview or playback. **Esc** stops it and returns to history with your draft intact.
-5. Press **s** in the viewer or history to save, including when preview fails. Use **↑/↓** to choose a file, type a new destination path and press **Enter**. **Esc** cancels.
+4. Press **Esc** to browse history, select a message and press **o**. Use the arrow keys to choose an attachment. Only **Enter** fetches and opens a file. **Esc** cancels the fetch and returns to history with your draft intact.
+5. Press **s** in the viewer or history to save, including when a file cannot be opened. Use **↑/↓** to choose a file, type a new destination path and press **Enter**. **Esc** cancels.
 
 | Attachment | What opens on Enter |
 | --- | --- |
 | UTF-8 text up to 256 KiB | Scroll with **j/k**, **PgUp/PgDn** or **Home/End**. |
-| JPEG, PNG or GIF up to 16 MiB | A terminal preview using color blocks or plain shading. GIF shows the first frame. Images must fit 16 million pixels and 16,384 pixels per side. |
-| MP3, M4A, Ogg audio, WAV, FLAC, MP4 video or WebM video up to 256 MiB | The optional **mpv** player handles supported codecs. Playback starts after download. |
+| JPEG, PNG or GIF up to 16 MiB | The default program of your system. Without a desktop or without `xdg-open`, a terminal preview using color blocks or plain shading. The preview shows the first frame of a GIF and needs an image within 16 million pixels and 16,384 pixels per side. |
+| MP3, M4A, Ogg audio, WAV, FLAC, MP4 video or WebM video up to 256 MiB | The default program of your system. Without a desktop, save the file with **s**. |
 
-**Over SSH**, previews appear in your terminal. Uploads, saves and mpv run on the machine running the TUI. Audio needs an output there. Local macOS sessions can open native mpv windows without X11. Over SSH, video requires a display advertised by X11 or Wayland. If playback is unavailable, press **s** in the viewer to save the file. For local playback, save on the remote host and copy the file to your device. Open only media you trust.
+**On a desktop**, the client fetches the file into a private temporary folder and starts `open` (macOS) or `xdg-open` (Linux, FreeBSD) with its path. You can keep chatting while the program is open. The client opens only the types in this table and only when the start of the file fits the type. This check does not prove that a file is harmless. It deletes the files when it ends, even if your program still shows one, so press **s** for a copy to keep. Some programs keep a copy of their own: Music on macOS can add the file to its library. After a crash, the next start deletes what was left. Each **Enter** makes a new copy, and all copies of one run can hold up to 1 GiB. After that, use **s** or restart the client. Open only media you trust, because the default program decodes it with your rights.
+
+**Over SSH**, text and pictures appear in your terminal. Audio and video need a desktop, so press **s** to save them on the remote host and copy them to your device. A Linux or FreeBSD host with a forwarded display uses `xdg-open` there. A Mac never opens a window for an SSH session, because it would appear on the screen of that Mac.
 
 **Before sending**, Ctrl+X detaches the last file and keeps the text. **After sending**, selecting your message in history and pressing **x** then **y** deletes the whole message and its attachments.
 
@@ -227,7 +229,7 @@ testdata/builtin/media/tone.wav
 testdata/builtin/media/pattern.webm
 ```
 
-If the server allows four attachments, send them together. Otherwise send smaller batches. Press **Esc**, select the sent message and press **o**. Switch files with **←/→** and press **Enter** to open each one. The tone and video are deliberately short. Try **s** to save a copy under a new name.
+If the server allows four attachments, send them together. Otherwise send smaller batches. Press **Esc**, select the sent message and press **o**. Switch files with **←/→** and press **Enter** to open each one. On a desktop the picture, tone and video open in your default programs. The tone and video are deliberately short. Try **s** to save a copy under a new name.
 
 ### Replies and threads
 
@@ -302,7 +304,7 @@ Jitter and queue show the highest current values across active speakers. Counter
 
 ### Interrupted chats
 
-Channel edits and membership changes update the inbox while you stay connected. If you lose access, the channel and its threads disappear along with their drafts, and the client stops transfers or playback in that conversation. Other conversations and voice stay open. A read-only channel keeps your draft until you can post again or discard it.
+Channel edits and membership changes update the inbox while you stay connected. If you lose access, the channel and its threads disappear along with their drafts, and the client stops transfers in that conversation. Other conversations and voice stay open. A read-only channel keeps your draft until you can post again or discard it.
 
 A rate limit can delay one request while others finish. If history, a DM lookup or a search times out after 15 seconds, reopen the conversation or repeat the search. If a send goes unconfirmed, check the conversation before retrying. The client never resends automatically.
 
@@ -336,7 +338,7 @@ KALLISTI_SRC=/path/to/kallisti make integration
 
 The script extracts the selected server tree into a temporary directory, copies the client package and test helpers into the server module, and runs the tests with the race detector. This lets the fixture use upstream internal packages. The server module requires Go 1.27.5 and may download its toolchain and dependencies. Both checkouts stay untouched. The fixture uses loopback TLS, an in-memory database, synthetic voice packets and a local push callback. It also sends text, PNG, WAV and WebM attachments in one message and checks that a second account downloads identical bytes.
 
-To check playback separately, install mpv and run `go test -v -count=1 ./internal/inbox -run TestHeadlessPlayback`. This test decodes the WAV and WebM samples with audio and video output disabled. It skips when mpv is unavailable. Use the [attachment walkthrough](#try-all-four-attachment-types) to check your speakers and display.
+The tests replace `open` and `xdg-open` with a script and never open a window. Use the [attachment walkthrough](#try-all-four-attachment-types) to check your default programs.
 
 **Presence matters.** A terminal session can suppress push on other devices. On a server where the root channel permits voice, a sole login can also restore the last voice channel before mute and deafen take effect. See the [session findings](DESIGN.md#session-experiment-results) before using the protocol outside the fixture.
 
