@@ -404,7 +404,7 @@ func (m *model) screen() string {
 	body := m.contentHeight(h) - 4
 	if m.help {
 		title = "Keyboard"
-		rows = []string{" b           Block / unblock author locally", " Ctrl+A / Ctrl+X  Attach / detach last draft file", " v           Reveal / hide selected spoilers", " Ctrl+Y      Reveal / hide selected file", " o / s       Open / save attachment", " t           Open / start thread", " Ctrl+F      Search messages", " +           Toggle reaction", " e / x       Edit / delete own message", " Ctrl+V      Voice / devices", " Ctrl+G      Mute live mic", " ↑↓ or j/k   Move", " Ctrl+K      Find chat / start DM", " Esc         Back / keep draft", " i / r / g   Write / reply / go to quote", " Ctrl+R      Remove reply", " Ctrl+U      Clear draft", " Ctrl+J      New line", " Enter       Open / send", " m           Read through selection", " Home / End  First / latest loaded", " ↑ at top    Load earlier history", " PgUp/Dn     Within long messages", " /quit Enter Quit from any view"}
+		rows = []string{" b           Block / unblock author locally", " Ctrl+A / Ctrl+X  Attach / detach last draft file", " Tab / Enter Insert a name from the @ list", " v           Reveal / hide selected spoilers", " Ctrl+Y      Reveal / hide selected file", " o / s       Open / save attachment", " t           Open / start thread", " Ctrl+F      Search messages", " +           Toggle reaction", " e / x       Edit / delete own message", " Ctrl+V      Voice / devices", " Ctrl+G      Mute live mic", " ↑↓ or j/k   Move", " Ctrl+K      Find chat / start DM", " Esc         Back / keep draft", " i / r / g   Write / reply / go to quote", " Ctrl+R / U  Remove reply / clear draft", " Ctrl+J      New line", " Enter       Open / send", " m           Read through selection", " Home / End  First / latest loaded", " ↑ at top    Load earlier history", " PgUp/Dn     Within long messages", " /quit Enter Quit from any view"}
 		hint = "Any key to return"
 	} else if m.mode == list || m.mode == search {
 		if m.mode == search {
@@ -484,6 +484,13 @@ func (m *model) screen() string {
 		if len(r.files) > 0 {
 			timelineHeight--
 		}
+		people := m.nameLines(w-side, timelineHeight)
+		if len(people) > 0 {
+			timelineHeight -= len(people)
+			if m.notice == "" {
+				hint = "↑↓ choose   Tab or Enter insert   Esc close list"
+			}
+		}
 		shown, part, covered := r.shown, r.partial, false
 		if r.thread != nil && timelineHeight > 1 {
 			context := "Original message deleted"
@@ -501,6 +508,7 @@ func (m *model) screen() string {
 		} else {
 			rows = m.timeline(w-side, timelineHeight)
 		}
+		rows = above(rows, people, timelineHeight)
 		if len(r.files) > 0 {
 			names := make([]string, len(r.files))
 			for i, file := range r.files {

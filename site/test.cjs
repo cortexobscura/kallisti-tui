@@ -51,6 +51,11 @@ async function test(browser, width, missing = false) {
     await check("count me in");
     await page.keyboard.press("Enter");
     await check("Got it");
+    await page.keyboard.type("hi @mi");
+    await check("› @mina");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("there");
+    await check("hi @mina there");
     await scene("search");
     await page.keyboard.type("music");
     await page.keyboard.press("Enter");

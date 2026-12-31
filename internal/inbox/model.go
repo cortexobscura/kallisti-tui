@@ -93,6 +93,7 @@ type model struct {
 	active               *room
 	waiting              *uint32
 	mode                 mode
+	names                nameList
 	query, notice        string
 	index, width, height int
 	help, plain          bool
@@ -400,6 +401,7 @@ func (m *model) receive(e session.Event) tea.Cmd {
 			r.cursor = 0
 			r.reply = 0
 			if r == m.active {
+				m.names = nameList{}
 				m.notice = "Sent"
 				r.selected = max(len(r.messages)-1, 0)
 				r.offset = 0
@@ -621,6 +623,7 @@ func (m *model) open(r *room, focus mode) tea.Cmd {
 	}
 	m.active = r
 	m.mode = focus
+	m.names = nameList{}
 	if r.pending != "" {
 		m.mode = browse
 	}

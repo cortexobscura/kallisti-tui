@@ -118,7 +118,7 @@ func (d *Demo) input(data string) {
 	case key == "ctrl+k" || key == "/":
 		d.scenario("search")
 	case m.mode == compose || m.mode == search || len(key) > 1 || strings.Contains("ijkrog", key):
-		if key == "enter" && m.mode == compose && len(m.active.messages) >= 100 {
+		if key == "enter" && m.mode == compose && len(m.openNames()) == 0 && len(m.active.messages) >= 100 {
 			m.notice = "End of demo history · reset to send more"
 			return
 		}
@@ -206,6 +206,9 @@ func (d *Demo) Frame(data string, cols, rows int, action string) string {
 		hint = "i write   r reply   o open   ↑↓ move   Esc inbox"
 	case m.mode == compose:
 		hint = "Enter send   Esc browse   Ctrl+K chats   Ctrl+R unreply"
+		if len(m.openNames()) > 0 {
+			hint = "↑↓ choose   Enter insert   Esc close list"
+		}
 		if m.notice != "" {
 			hint = m.notice
 		}
