@@ -276,6 +276,7 @@ func (c *Chat) handleFrame(ctx context.Context, kind uint16, body []byte) error 
 		c.id = uint32(id)
 		c.voice.Self = c.id
 		c.voice.Lobby = fields[4].value&allowSpeak == 0
+		c.voice.Manage = fields[4].value&makeChannel != 0
 		if c.ws.Write(ctx, websocket.MessageBinary, silence(c.id)) != nil {
 			return ErrDisconnected
 		}

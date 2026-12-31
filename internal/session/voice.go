@@ -19,6 +19,7 @@ const (
 	permissionDenied        = 12
 	permissionQuery         = 20
 	allowSpeak              = 8
+	makeChannel             = 0x40
 	TextOnly         uint32 = math.MaxUint32 - 1
 	maxOpus                 = 1275
 )
@@ -30,6 +31,8 @@ type VoiceState struct {
 	Lobby bool
 	Rooms map[uint32]string
 	Users map[uint32]VoiceUser
+	// may manage the text channels of the built-in server.
+	Manage bool
 }
 
 type VoiceUser struct {
@@ -107,6 +110,7 @@ func (c *Chat) updateVoice(kind uint16, body []byte) error {
 	case permissionQuery:
 		if id == 0 && f[2].present {
 			v.Lobby = f[2].value&allowSpeak == 0
+			v.Manage = f[2].value&makeChannel != 0
 		}
 	case userRemove:
 		if id == c.id {

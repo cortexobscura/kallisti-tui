@@ -605,6 +605,10 @@ func runSession(t *testing.T, lobby bool) {
 	wait(func() bool { return !b.srv.MayRead(recovered.ID(), 0) })
 	admin := open(login("fixturemod"))
 	defer admin.Close()
+	// only who may manage text channels can mention everyone.
+	if !admin.Voice().Manage || bob.Voice().Manage {
+		t.Fatal("wrong right to mention everyone")
+	}
 	channels, err := db.Channels()
 	check(err)
 	if len(channels) != 1 || channels[0].ID != channel || channels[0].Mumble == 0 {
