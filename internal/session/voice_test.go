@@ -38,6 +38,17 @@ func TestVoiceDeltas(t *testing.T) {
 	if c.Voice().Lobby {
 		t.Fatal("stale lobby")
 	}
+	for _, manage := range []bool{true, false} {
+		rights := uint64(allowSpeak)
+		if manage {
+			rights |= makeChannel
+		}
+		apply(permissionQuery, number(number(nil, 1, 0), 2, rights))
+		apply(permissionQuery, number(number(nil, 1, 5), 2, makeChannel^rights&makeChannel))
+		if c.Voice().Manage != manage {
+			t.Fatal("wrong right to manage text channels", manage)
+		}
+	}
 	apply(userState, number(nil, 1, 8))
 	apply(userRemove, number(nil, 1, 8))
 	if _, ok := c.Voice().Users[8]; ok {
