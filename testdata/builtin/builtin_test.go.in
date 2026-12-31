@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -32,6 +33,7 @@ func TestTUISession(t *testing.T) {
 }
 
 func runSession(t *testing.T, lobby bool) {
+	started := time.Now()
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	check := func(err error) {
@@ -132,11 +134,14 @@ func runSession(t *testing.T, lobby bool) {
 		check(err)
 		return c
 	}
-	wait := func(f func() bool) {
+	wait := func(f func() bool, details ...func() string) {
 		t.Helper()
 		for !f() {
 			select {
 			case <-ctx.Done():
+				for _, detail := range details {
+					t.Log(detail())
+				}
 				t.Fatal("state transition timed out")
 			case <-time.After(10 * time.Millisecond):
 			}
@@ -428,9 +433,17 @@ func runSession(t *testing.T, lobby bool) {
 		return true
 	}
 	wait(offline)
+	earlier := time.Since(started)
 	wait(func() bool {
 		u, err := b.db.UserByName("alice")
 		return err == nil && u != nil && u.LastChannel == general
+	}, func() string {
+		stored := "none"
+		u, err := b.db.UserByName("alice")
+		if u != nil {
+			stored = fmt.Sprint(u.LastChannel)
+		}
+		return fmt.Sprintf("last channel: stored %s, expected %d, lookup error %v, earlier steps took %v", stored, general, err, earlier)
 	})
 	solo := login("alice")
 	var saved string
