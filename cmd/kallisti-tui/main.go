@@ -11,6 +11,7 @@ import (
 	"runtime/debug"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/cortexobscura/kallisti-tui/internal/audio"
@@ -30,8 +31,13 @@ const usage = `usage: kallisti-tui chat|login|recover https://chat.example.org
 login NAME saves a session in the OS keyring. URL commands are one-shot.
 logout revokes a saved session. forget only deletes it locally`
 
+// closing the terminal must still delete opened files and sign out.
+func interruptible() (context.Context, context.CancelFunc) {
+	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGHUP)
+}
+
 func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := interruptible()
 	err := run(ctx, os.Args[1:], os.Stdout, prompt)
 	stop()
 	if err != nil {

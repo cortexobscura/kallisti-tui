@@ -76,6 +76,7 @@ type model struct {
 	roles                session.Roles
 	restrictions         []session.Restriction
 	file                 *filePrompt
+	media                *mediaFolder
 	starts               map[int64]*room
 	follows              map[int64]bool
 	early                map[int64][]session.Event
@@ -104,7 +105,7 @@ type model struct {
 }
 
 func newModel(ctx context.Context, c *session.Chat, server, me string) *model {
-	m := &model{blocks: map[string]bool{}, ctx: ctx, chat: c, server: server, me: me, rooms: map[int64]*room{}, members: map[uint32]session.Peer{}, width: 80, height: 24}
+	m := &model{blocks: map[string]bool{}, ctx: ctx, media: &mediaFolder{}, chat: c, server: server, me: me, rooms: map[int64]*room{}, members: map[uint32]session.Peer{}, width: 80, height: 24}
 	m.voice.outputPath = &playback{}
 	m.voice.state = c.Voice()
 	m.mention = regexp.MustCompile(`(?i)(?:^|[\s\p{Z}({\[,:])@` + regexp.QuoteMeta(me) + `(?:$|[^\p{L}\p{N}_@.-]|[@.](?:$|[^\p{L}\p{N}]))`)
@@ -491,6 +492,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.file != nil && m.file.viewer == v.viewer {
 			m.file.cancel = nil
 			m.file.viewer = &mediaViewer{picture: v.picture, text: v.text, status: v.status}
+			if v.opened != nil {
+				return m, openerExit(m.ctx, m.file.viewer, v.opened)
+			}
 		}
 	case fileMatches:
 		return m, m.fileFound(v)

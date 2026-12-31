@@ -14,6 +14,10 @@ import (
 )
 
 func Run(ctx context.Context, c *session.Chat, server string, account *session.Session) error {
+	return runProgram(ctx, c, server, account)
+}
+
+func runProgram(ctx context.Context, c *session.Chat, server string, account *session.Session, options ...tea.ProgramOption) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	m := newModel(ctx, c, server, account.Name)
@@ -21,6 +25,7 @@ func Run(ctx context.Context, c *session.Chat, server string, account *session.S
 	m.reopen = snapshot.Open
 	defer func() {
 		m.closeFile()
+		m.media.close()
 		m.voice.close()
 		if m.chat != nil {
 			_ = m.chat.Close()
@@ -29,8 +34,9 @@ func Run(ctx context.Context, c *session.Chat, server string, account *session.S
 	if err := m.loadBlocks(); err != nil {
 		return fmt.Errorf("load local blocks: %w", err)
 	}
+	sweepMedia()
 	_, m.plain = os.LookupEnv("NO_COLOR")
-	_, err := tea.NewProgram(m, tea.WithContext(ctx)).Run()
+	_, err := tea.NewProgram(m, append(options, tea.WithContext(ctx))...).Run()
 	if err != nil {
 		return err
 	}
