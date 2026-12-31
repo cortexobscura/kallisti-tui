@@ -417,6 +417,8 @@ func runSession(t *testing.T, lobby bool) {
 		t.Fatal("reading or replying took voice")
 	}
 	check(roomReader.Close())
+	// a session that outlives voice moves to the lobby and overwrites the saved channel.
+	wait(func() bool { return !b.srv.MayRead(roomReader.ID(), 0) })
 	check(account.Logout(ctx))
 	revoked(again)
 	// wait for the server to remove the text session before disconnecting voice.
